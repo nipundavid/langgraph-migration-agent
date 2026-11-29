@@ -8,6 +8,7 @@ class R003PromptRename(cst.CSTTransformer):
         # Store the function names collected by ImportAnalyzer.
         # This helps us identify calls originating from supported imports.
         self.imported_names = imported_names
+        self.diagnostics: list[str] = []
 
     def leave_Call(
         self,
