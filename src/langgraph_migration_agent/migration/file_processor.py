@@ -1,14 +1,19 @@
-
 from pathlib import Path
 
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
+from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 
 
 class FileProcessor:
 
-    def __init__(self, migration_engine: MigrationEngine):
-        # Store the migration engine responsible for transforming source code.
+    def __init__(
+        self,
+        migration_engine: MigrationEngine,
+        syntax_validator: SyntaxValidator,
+    ):
+        # Store the components responsible for migration and validation.
         self.migration_engine = migration_engine
+        self.syntax_validator = syntax_validator
 
     def process(
         self,
@@ -22,10 +27,20 @@ class FileProcessor:
         # Pass the source code to MigrationEngine for transformation.
         migration_result = self.migration_engine.migrate(source_code)
 
+        # Validate the migrated Python source code.
+        is_valid, error = self.syntax_validator.validate(
+            migration_result.code
+        )
+
+        if not is_valid:
+            raise SyntaxError(
+                f"Syntax validation failed for '{input_file}': {error}"
+            )
+
         # Create parent directories if the output file is nested.
         output_file.parent.mkdir(parents=True, exist_ok=True)
 
-        # Write the migrated source code to the output file.
+        # Write the validated migrated source code.
         output_file.write_text(
             migration_result.code,
             encoding="utf-8",

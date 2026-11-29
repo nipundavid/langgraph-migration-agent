@@ -2,24 +2,29 @@
 from pathlib import Path
 from textwrap import dedent
 
+import pytest
+
 from langgraph_migration_agent.migration.file_processor import FileProcessor
 from langgraph_migration_agent.migration.migration_result import MigrationResult
+from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 
 
 class FakeMigrationEngine:
 
     def __init__(self, result: MigrationResult):
-        # Store the result that the fake engine will return.
         self.result = result
-
-        # Track whether the migration engine was invoked.
         self.received_source = None
 
     def migrate(self, source_code: str) -> MigrationResult:
-        # Capture the source code received from FileProcessor.
         self.received_source = source_code
-
         return self.result
+
+
+def create_file_processor(engine):
+    return FileProcessor(
+        migration_engine=engine,
+        syntax_validator=SyntaxValidator(),
+    )
 
 
 def test_file_processor_migrates_file(tmp_path: Path):
@@ -47,14 +52,12 @@ def test_file_processor_migrates_file(tmp_path: Path):
     engine = FakeMigrationEngine(
         MigrationResult(code=migrated_code, diagnostics=[])
     )
-    processor = FileProcessor(engine)
+    processor = create_file_processor(engine)
 
-    diagnostics = processor.process(input_file, output_file)
+    processor.process(input_file, output_file)
 
-    assert output_file.exists()
     assert output_file.read_text(encoding="utf-8") == migrated_code
     assert engine.received_source == source_code
-    assert diagnostics == []
 
 
 def test_file_processor_creates_nested_output_directories(tmp_path: Path):
@@ -69,7 +72,7 @@ def test_file_processor_creates_nested_output_directories(tmp_path: Path):
     engine = FakeMigrationEngine(
         MigrationResult(code="print('hello')\n", diagnostics=[])
     )
-    processor = FileProcessor(engine)
+    processor = create_file_processor(engine)
 
     processor.process(input_file, output_file)
 
@@ -95,7 +98,7 @@ def test_file_processor_returns_migration_diagnostics(tmp_path: Path):
             diagnostics=expected_diagnostics,
         )
     )
-    processor = FileProcessor(engine)
+    processor = create_file_processor(engine)
 
     diagnostics = processor.process(input_file, output_file)
 
@@ -117,9 +120,53 @@ def test_file_processor_does_not_modify_source_file(tmp_path: Path):
             diagnostics=[],
         )
     )
-    processor = FileProcessor(engine)
+    processor = create_file_processor(engine)
 
     processor.process(input_file, output_file)
 
     assert input_file.read_text(encoding="utf-8") == source_code
-    assert output_file.read_text(encoding="utf-8") == "print('migrated source')\n"
+
+
+def test_file_processor_rejects_invalid_migrated_code(tmp_path: Path):
+    """Verify that invalid migrated code raises a SyntaxError."""
+
+    input_file = tmp_path / "input.py"
+    output_file = tmp_path / "output.py"
+
+    input_file.write_text("print('hello')\n", encoding="utf-8")
+
+    engine = FakeMigrationEngine(
+        MigrationResult(
+            code=dedent("""\
+                def hello(
+                    print("invalid")
+            """),
+            diagnostics=[],
+        )
+    )
+    processor = create_file_processor(engine)
+
+    with pytest.raises(SyntaxError, match="Syntax validation failed"):
+        processor.process(input_file, output_file)
+
+
+def test_file_processor_does_not_write_invalid_migrated_code(tmp_path: Path):
+    """Verify that invalid migrated code is not written to the output file."""
+
+    input_file = tmp_path / "input.py"
+    output_file = tmp_path / "output.py"
+
+    input_file.write_text("print('hello')\n", encoding="utf-8")
+
+    engine = FakeMigrationEngine(
+        MigrationResult(
+            code="def broken(\n",
+            diagnostics=[],
+        )
+    )
+    processor = create_file_processor(engine)
+
+    with pytest.raises(SyntaxError):
+        processor.process(input_file, output_file)
+
+    assert not output_file.exists()
