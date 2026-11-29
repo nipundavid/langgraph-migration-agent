@@ -3,11 +3,14 @@ from textwrap import dedent
 
 import pytest
 
+from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
 from langgraph_migration_agent.migration.file_processor import FileProcessor
 from langgraph_migration_agent.migration.migration_coordinator import MigrationCoordinator
 from langgraph_migration_agent.migration.migration_run_result import MigrationRunResult
 from langgraph_migration_agent.migration.output_manager import OutputManager
+from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
+from langgraph_migration_agent.reviewing.file_review_decision import FileReviewDecision
 
 
 class FakeFileProcessor:
@@ -28,12 +31,21 @@ class FakeFileProcessor:
 
         return self.diagnostics.get(input_file.name, [])
 
+class FakeHumanReviewer:
+    def review_file(self, file_path, diff):
+        return FileReviewDecision(
+            file_path=file_path,
+            approved=True,
+        )
 
 def create_coordinator(file_processor):
     return MigrationCoordinator(
         directory_scanner=DirectoryScanner(),
         output_manager=OutputManager(),
         file_processor=file_processor,
+        diff_generator=DiffGenerator(),
+        human_reviewer=FakeHumanReviewer(),
+        approved_output_manager=ApprovedOutputManager(),
     )
 
 
@@ -143,3 +155,207 @@ def test_migrate_handles_empty_directory(tmp_path):
     assert result.processed_files == []
     assert result.manual_review == {}
     assert result.errors == {}
+
+def test_coordinator_reviews_and_approves_migrated_file(tmp_path):
+    input_path = tmp_path / "source"
+    input_path.mkdir()
+
+    source_file = input_path / "agent.py"
+    source_file.write_text("old_agent()\n", encoding="utf-8")
+
+    candidate_path = tmp_path / "candidate"
+    approved_path = tmp_path / "approved"
+
+    class FakeFileProcessor:
+        def process(self, input_file, output_file):
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+            output_file.write_text("new_agent()\n", encoding="utf-8")
+            return []
+
+    class FakeHumanReviewer:
+        def review_file(self, file_path, diff):
+            return FileReviewDecision(
+                file_path=file_path,
+                approved=True,
+            )
+    
+
+    coordinator = MigrationCoordinator(
+        directory_scanner=DirectoryScanner(),
+        output_manager=OutputManager(),
+        file_processor=FakeFileProcessor(),
+        diff_generator=DiffGenerator(),
+        human_reviewer=FakeHumanReviewer(),
+        approved_output_manager=ApprovedOutputManager(),
+    )
+
+    result = coordinator.migrate(
+        input_path=input_path,
+        output_path=candidate_path,
+        approved_output_path=approved_path,
+    )
+
+    assert result.approved_files == [Path("agent.py")]
+    assert result.rejected_files == []
+
+def test_coordinator_excludes_rejected_file_from_approved_output(tmp_path):
+    input_path = tmp_path / "source"
+    input_path.mkdir()
+
+    (input_path / "agent.py").write_text(
+        "old_agent()\n",
+        encoding="utf-8",
+    )
+
+    candidate_path = tmp_path / "candidate"
+    approved_path = tmp_path / "approved"
+
+    class FakeFileProcessor:
+        def process(self, input_file, output_file):
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+            output_file.write_text("new_agent()\n", encoding="utf-8")
+            return []
+
+    class FakeHumanReviewer:
+        def review_file(self, file_path, diff):
+            return FileReviewDecision(
+                file_path=file_path,
+                approved=False,
+            )
+
+    coordinator = MigrationCoordinator(
+        directory_scanner=DirectoryScanner(),
+        output_manager=OutputManager(),
+        file_processor=FakeFileProcessor(),
+        diff_generator=DiffGenerator(),
+        human_reviewer=FakeHumanReviewer(),
+        approved_output_manager=ApprovedOutputManager(),
+    )
+
+    result = coordinator.migrate(
+        input_path=input_path,
+        output_path=candidate_path,
+        approved_output_path=approved_path,
+    )
+
+    assert Path("agent.py") in result.rejected_files
+    assert result.approved_files == []
+
+    # Rejected file remains available in candidate output.
+    assert (candidate_path / "agent.py").exists()
+
+    # Rejected file must not appear in approved output.
+    assert not (approved_path / "agent.py").exists()
+
+def test_coordinator_handles_mixed_review_decisions(tmp_path):
+    input_path = tmp_path / "source"
+    input_path.mkdir()
+
+    for filename in ["agent.py", "tools.py"]:
+        (input_path / filename).write_text(
+            f"# Original {filename}\n",
+            encoding="utf-8",
+        )
+
+    candidate_path = tmp_path / "candidate"
+    approved_path = tmp_path / "approved"
+
+    class FakeFileProcessor:
+        def process(self, input_file, output_file):
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+            output_file.write_text(
+                f"# Migrated {input_file.name}\n",
+                encoding="utf-8",
+            )
+            return []
+
+    class FakeHumanReviewer:
+        def review_file(self, file_path, diff):
+            return FileReviewDecision(
+                file_path=file_path,
+                approved=file_path.name == "agent.py",
+            )
+
+    coordinator = MigrationCoordinator(
+        directory_scanner=DirectoryScanner(),
+        output_manager=OutputManager(),
+        file_processor=FakeFileProcessor(),
+        diff_generator=DiffGenerator(),
+        human_reviewer=FakeHumanReviewer(),
+        approved_output_manager=ApprovedOutputManager(),
+    )
+
+    result = coordinator.migrate(
+        input_path=input_path,
+        output_path=candidate_path,
+        approved_output_path=approved_path,
+    )
+
+    assert result.approved_files == [Path("agent.py")]
+    assert result.rejected_files == [Path("tools.py")]
+
+    assert (approved_path / "agent.py").exists()
+    assert not (approved_path / "tools.py").exists()
+
+def test_coordinator_does_not_review_failed_files(tmp_path):
+    input_path = tmp_path / "source"
+    input_path.mkdir()
+
+    for filename in ["agent.py", "broken.py"]:
+        (input_path / filename).write_text(
+            f"# {filename}\n",
+            encoding="utf-8",
+        )
+
+    candidate_path = tmp_path / "candidate"
+    approved_path = tmp_path / "approved"
+
+    class FakeFileProcessor:
+        def process(self, input_file, output_file):
+            if input_file.name == "broken.py":
+                raise RuntimeError("Simulated migration failure")
+
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+            output_file.write_text("# migrated\n", encoding="utf-8")
+            return []
+
+    class FakeHumanReviewer:
+        def __init__(self):
+            self.reviewed_files = []
+
+        def review_file(self, file_path, diff):
+            self.reviewed_files.append(file_path)
+            return FileReviewDecision(
+                file_path=file_path,
+                approved=True,
+            )
+
+    reviewer = FakeHumanReviewer()
+
+    coordinator = MigrationCoordinator(
+        directory_scanner=DirectoryScanner(),
+        output_manager=OutputManager(),
+        file_processor=FakeFileProcessor(),
+        diff_generator=DiffGenerator(),
+        human_reviewer=reviewer,
+        approved_output_manager=ApprovedOutputManager(),
+    )
+
+    result = coordinator.migrate(
+        input_path=input_path,
+        output_path=candidate_path,
+        approved_output_path=approved_path,
+    )
+
+    assert reviewer.reviewed_files == [Path("agent.py")]
+
+    assert result.processed_files == [Path("agent.py")]
+    assert result.errors == {
+        Path("broken.py"): "RuntimeError: Simulated migration failure"
+    }
+
+    assert result.approved_files == [Path("agent.py")]
+    assert result.rejected_files == []
+
+    assert (approved_path / "agent.py").exists()
+    assert not (approved_path / "broken.py").exists()

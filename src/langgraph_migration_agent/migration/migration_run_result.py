@@ -1,14 +1,18 @@
-from dataclasses import dataclass
 from pathlib import Path
+from dataclasses import dataclass, field
+
+from langgraph_migration_agent.reviewing.file_review_decision import (
+    FileReviewDecision,
+)
 
 
 @dataclass
 class MigrationRunResult:
-    # Files successfully processed by the migration engine.
     processed_files: list[Path]
-
-    # Files that were processed but contain diagnostics requiring review.
     manual_review: dict[Path, list[str]]
-
-    # Files that could not be processed, with their error messages.
     errors: dict[Path, str]
+
+    # Human review outcomes
+    review_decisions: list[FileReviewDecision] = field(default_factory=list)
+    approved_files: list[Path] = field(default_factory=list)
+    rejected_files: list[Path] = field(default_factory=list)
