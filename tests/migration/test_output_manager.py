@@ -118,3 +118,35 @@ def test_prepare_does_not_modify_input_directory(tmp_path: Path, monkeypatch):
 
     assert source_file.exists()
     assert "create_react_agent" in source_file.read_text()
+
+def test_prepare_rejects_output_same_as_input(tmp_path: Path):
+    """
+    Verify that the input directory cannot also be used
+    as the output directory.
+    """
+
+    # Arrange: Create the input directory.
+    input_path = tmp_path / "my-project"
+    input_path.mkdir()
+
+    output_manager = OutputManager()
+
+    # Act and Assert: Using the same path must raise ValueError.
+    with pytest.raises(RuntimeError):
+        output_manager.prepare(input_path, input_path)
+
+def test_prepare_rejects_output_parent_of_input(tmp_path: Path):
+    """
+    Verify that the input directory's parent cannot be
+    used as the output directory.
+    """
+
+    # Arrange: Create the input directory.
+    input_path = tmp_path / "my-project"
+    input_path.mkdir()
+
+    output_manager = OutputManager()
+
+    # Act and Assert: Using the parent path must raise ValueError.
+    with pytest.raises(RuntimeError):
+        output_manager.prepare(input_path, tmp_path)
