@@ -1,7 +1,7 @@
 # ADR-001: Deterministic Migration Rules for LangGraph v1
 
-**Status:** Accepted — Phase 1 implementation in progress  
-**Date:** 25 November 2026  
+**Status:** Accepted — Phase 1 deterministic migration workflow implemented and tested  
+**Date:** 30 November 2026  
 **Decision:** Use deterministic, rule-based transformations for the initial LangGraph v1 migration scope.
 
 ## 1. Context
@@ -372,7 +372,12 @@ This section records the architecture implemented for the deterministic Phase 1 
 | **R002CallRename** | Renames supported create_react_agent(...) calls to create_agent(...). |
 | **SyntaxValidator** | Uses Python ast.parse() to verify that transformed source is syntactically valid before it is written. |
 | **MigrationResult** | Carries transformed source code and diagnostics for one file. |
-| **MigrationRunResult** | Carries successfully processed relative paths, manual-review diagnostics, and per-file errors for the run. |
+| **MigrationRunResult** | Carries successfully processed relative paths, manual-review diagnostics, per-file errors, and human-review decisions for the run. |
+| **DiffGenerator** | Generates a unified diff between each original source file and its candidate migrated file for review. |
+| **HumanReviewer** | Collects an approve/reject decision for each successfully processed file. |
+| **FileReviewDecision** | Records the relative file path and its approval decision. |
+| **ApprovedOutputManager** | Copies approved candidate files to a separate approved output directory; rejected files remain in candidate output and are not copied. |
+| **MigrationReporter** | Builds the run report and persists `migration_report.json` in the candidate output directory. |
 
 ### 10.2 Architecture diagram
 
@@ -535,7 +540,113 @@ sequenceDiagram
     MC-->>Caller: MigrationRunResult
 ~~~
 
-### 10.8 Run-level and file-level error boundaries
+### 10.8 Complete end-to-end migration and review workflow
+
+The coordinator owns the run-level workflow. It delegates migration, diff generation, review, approved-output creation, and report persistence to their respective components.
+
+The workflow deliberately separates candidate output from approved output:
+
+- **Candidate output** contains files that were successfully transformed and passed syntax validation, whether later approved or rejected.
+- **Approved output** contains only files explicitly approved during human review.
+- Rejected files remain available in candidate output but are not copied to approved output.
+- Files that fail processing are recorded in `errors`; they are not sent for human review.
+- A file with migration diagnostics can still be processed and presented for review if its transformed source passes syntax validation.
+- The migration report is persisted in the candidate output directory after review decisions and approved-output creation.
+
+```mermaid
+flowchart TD
+    Caller["Migration caller"] --> Coordinator["MigrationCoordinator"]
+    Coordinator --> OutputManager["OutputManager"]
+    OutputManager --> Candidate["Candidate migration output"]
+    Coordinator --> Scanner["DirectoryScanner"]
+    Scanner --> Files["Discovered Python files"]
+
+    Files --> Processor["FileProcessor"]
+    Processor --> Engine["MigrationEngine"]
+    Engine --> Rules["Import analysis + R001 → R003 → R002"]
+    Rules --> Validator["SyntaxValidator"]
+
+    Validator -->|Valid| CandidateWrite["Write candidate file"]
+    CandidateWrite --> Processed["Record processed file + diagnostics"]
+    Validator -->|Invalid / exception| Failed["Record per-file error"]
+
+    Processed --> Diff["DiffGenerator"]
+    Diff --> Reviewer["HumanReviewer"]
+    Reviewer --> Decision{"Approve?"}
+
+    Decision -->|Yes| ApprovedDecision["Record approved decision"]
+    Decision -->|No| RejectedDecision["Record rejected decision"]
+
+    ApprovedDecision --> ApprovedManager["ApprovedOutputManager"]
+    RejectedDecision --> ApprovedManager
+    Candidate --> ApprovedManager
+    ApprovedManager --> ApprovedOutput["Approved output: approved files only"]
+
+    Processed --> Reporter["MigrationReporter"]
+    Failed --> Reporter
+    ApprovedDecision --> Reporter
+    RejectedDecision --> Reporter
+    Reporter --> JsonReport["migration_report.json in candidate output"]
+
+    Coordinator --> RunResult["MigrationRunResult"]
+```
+
+#### 10.8.1 Review and output sequence
+
+```mermaid
+sequenceDiagram
+    participant Caller
+    participant MC as MigrationCoordinator
+    participant FP as FileProcessor
+    participant Candidate as Candidate output
+    participant DG as DiffGenerator
+    participant HR as HumanReviewer
+    participant AOM as ApprovedOutputManager
+    participant Approved as Approved output
+    participant MR as MigrationReporter
+
+    Caller->>MC: migrate(input, candidate, approved)
+    MC->>FP: process each discovered file
+    FP->>Candidate: Write syntax-valid migrated file
+    FP-->>MC: Diagnostics or processing exception
+
+    loop Each successfully processed file
+        MC->>DG: generate original-to-candidate diff
+        DG-->>MC: Unified diff
+        MC->>HR: review_file(relative_path, diff)
+        HR-->>MC: FileReviewDecision
+    end
+
+    MC->>AOM: create(candidate_path, approved_path, decisions)
+    AOM->>Candidate: Read approved candidate files
+    AOM->>Approved: Copy approved files only
+    Note over Candidate,Approved: Rejected files remain in candidate output
+
+    MC->>MR: build(run_result, input_path, candidate_path)
+    MR-->>MC: MigrationReport
+    MC->>MR: write(report, candidate_path)
+    MR->>Candidate: Persist migration_report.json
+    MC-->>Caller: MigrationRunResult
+```
+
+#### 10.8.2 Review semantics
+
+Human review is an explicit decision point, not a claim of behavioural correctness. Syntax validation confirms that the transformed source parses; it does not prove that the migrated application behaves equivalently.
+
+The reviewer receives only successfully processed files. A diagnostic is review context, not an automatic processing failure or automatic rejection. Approval is recorded separately from processing status.
+
+#### 10.8.3 Migration report
+
+The coordinator asks MigrationReporter to build and write the report after migration and review have completed. The JSON report is stored at:
+
+```text
+<candidate-output>/migration_report.json
+```
+
+The report records input and candidate-output paths, processed files, manual-review diagnostics, per-file errors, approved files, rejected files, and derived run metrics/status. This preserves execution outcomes and review outcomes as distinct facts.
+
+
+### 10.9 Run-level and file-level error boundaries
 
 The current implementation has two different error boundaries:
 
@@ -546,66 +657,84 @@ The coordinator catches Exception for per-file failures. It does not catch BaseE
 
 ## 11. Phase 1 Behaviour and Current Boundaries
 
-This section distinguishes implemented behaviour from capabilities that are not yet part of the current pipeline.
+This section distinguishes implemented behaviour from capabilities that are not part of the current deterministic Phase 1 workflow.
 
 ### 11.1 Implemented in the current repository
 
 - Recursive discovery of Python files.
 - Output-directory preparation and basic input/output path safety checks.
 - Per-file deterministic migration through R001, R002, and R003.
-- Import analysis before transformations.
+- Import analysis before transformations and the fixed R001 → R003 → R002 transformation order.
 - Syntax validation of transformed source before writing.
-- Preservation of relative directory structure in the output.
+- Preservation of relative directory structure in candidate output.
 - Per-file exception isolation and run-result aggregation.
 - Collection of migration diagnostics for manual review.
-- Automated tests for the implemented components and their integration. The project owner reports that the full test suite passes at this checkpoint.
+- Unified diff generation for successfully processed files.
+- Per-file human approve/reject decisions.
+- Separate candidate and approved output directories.
+- Copying only approved files to approved output; rejected files remain in candidate output.
+- Exclusion of failed files from human review.
+- Persistent `migration_report.json` in candidate output, including execution and review outcomes and derived metrics.
+- Automated component/integration tests and an end-to-end test against the sample LangGraph project fixture.
+- The project owner reports that the full test suite passes at this checkpoint.
 
-### 11.2 Not implemented by the flow documented here
+### 11.2 Not implemented in Phase 1
 
-The following must not be inferred from the current diagrams or from the manual_review result field:
+The following capabilities are intentionally outside the completed deterministic Phase 1 workflow:
 
-- A rendered diff or side-by-side review interface.
-- Interactive per-file approve/reject decisions.
-- A human approval gate before output files are written.
-- A formatted HTML, JSON, or terminal migration report.
+- Behavioural equivalence verification or automatic runtime repair of migrated applications.
+- Scope-aware name resolution and shadowing detection, as described in Section 4.6.
+- Automatic migration of aliased imports or dynamic `prompt` expressions.
 - LLM-assisted migration or agent-based resolution of unsupported patterns.
-- LangGraph orchestration, checkpointing, recovery, or human-in-the-loop workflow nodes.
-- Enterprise deployment, sandboxing, or policy enforcement.
+- LangGraph-based orchestration, checkpointing, recovery, or resumable human-in-the-loop workflow nodes.
+- Enterprise deployment, sandboxing, policy enforcement, and production operations infrastructure.
+- A dedicated graphical or web-based diff/review interface.
 
-At this checkpoint, manual_review is a collection of diagnostics. It is not an approval workflow. Files with diagnostics can still be written when their transformed code passes syntax validation.
+The current human review step is an approval decision over a generated diff. It is not a guarantee of semantic or behavioural correctness. Syntax validation establishes syntactic validity only.
 
 ## 12. Phase 1 Operational Invariants
 
 The following invariants describe the current implementation:
 
 1. Source files are read but are not modified in place by FileProcessor.
-2. Transformed files are written under the prepared output root using their original relative paths.
-3. A transformed file is written only after syntax validation succeeds.
-4. A syntax validation failure is recorded as a per-file processing error by the coordinator.
-5. A migration diagnostic does not automatically fail processing.
+2. Candidate migrated files are written under the prepared candidate output root using their original relative paths.
+3. A candidate file is written only after syntax validation succeeds.
+4. A syntax validation failure or other per-file processing exception is recorded in `errors`.
+5. A migration diagnostic does not automatically fail processing; a successfully processed file with diagnostics can still be reviewed.
 6. One file's processing exception does not prevent the coordinator from attempting later files.
 7. The migration engine applies transformations in the fixed order R001 → R003 → R002.
 8. Unsupported patterns remain unchanged according to the rule boundaries in this ADR; aliased target imports produce an R001 diagnostic.
 9. The current import analysis is not scope-aware and has the shadowing limitation documented in Section 4.6.
+10. Only successfully processed files are sent to DiffGenerator and HumanReviewer.
+11. Review decisions are recorded separately from migration processing outcomes.
+12. Rejected files remain in candidate output and are excluded from approved output.
+13. Approved output contains only files with an explicit approval decision from the current run.
+14. The migration report is written to candidate output after the review and approved-output steps, and records processing and review outcomes separately.
+15. Syntax validation does not establish behavioural equivalence or guarantee that the migrated application runs correctly.
 
 ## 13. Phase 1 Completion Checklist
 
-This checklist is a planning record. Items are not marked complete merely because a related component exists.
+This checklist records the deterministic Phase 1 scope. Completion refers to the implementation and automated verification described in this ADR; it does not imply behavioural equivalence verification or enterprise deployment readiness.
 
 | Capability | Current state |
 |---|---|
-| Deterministic R001–R003 transformations | Implemented |
-| Import analysis and fixed transformation order | Implemented |
-| Recursive Python file scanning | Implemented |
-| Output directory preparation | Implemented |
-| Per-file processing | Implemented |
-| Syntax validation before writing | Implemented |
-| Per-file error isolation | Implemented |
-| Run-level result aggregation | Implemented |
-| Human-readable migration report | Not yet implemented |
-| Diff generation and review presentation | Not yet implemented |
-| Explicit human approve/reject workflow | Not yet implemented |
-| End-to-end acceptance tests against representative repositories | Remaining validation work |
+| Deterministic R001–R003 transformations | Implemented and tested |
+| Import analysis and fixed transformation order | Implemented and tested |
+| Recursive Python file scanning | Implemented and tested |
+| Candidate output directory preparation | Implemented and tested |
+| Per-file processing and syntax validation | Implemented and tested |
+| Per-file error isolation and run-result aggregation | Implemented and tested |
+| Migration diagnostics collection | Implemented and tested |
+| Unified diff generation | Implemented and tested |
+| Human approve/reject decisions | Implemented and tested |
+| Candidate/approved output separation | Implemented and tested |
+| Failed-file exclusion from human review | Implemented and tested |
+| Persistent JSON migration report | Implemented and tested |
+| End-to-end test against the sample LangGraph project fixture | Implemented and passed |
+| Full automated test suite | Reported passing by the project owner |
+| Behavioural equivalence verification | Out of scope |
+| LLM-assisted migration and LangGraph agent workflow | Deferred |
+| Enterprise deployment, sandboxing, and policy enforcement | Deferred |
 
 ## 14. Revision History
 
@@ -613,6 +742,7 @@ This checklist is a planning record. Items are not marked complete merely becaus
 |---|---|
 | 25 November 2026 | Initial ADR documenting the deterministic R001–R003 migration scope and boundaries. |
 | 29 November 2026 | Accepted the deterministic approach and documented the implemented Phase 1 component architecture, execution flows, Mermaid diagrams, error boundaries, operational invariants, and remaining completion work. |
+| 30 November 2026 | Updated the ADR to reflect the completed deterministic Phase 1 workflow: diff generation, human review, candidate/approved output separation, failed-file review exclusion, persistent JSON reporting, complete end-to-end workflow diagrams, and passing sample-project/full-suite tests reported by the project owner. |
 
 ---
 
