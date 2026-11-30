@@ -1,0 +1,279 @@
+# LangGraph Migration Agent
+
+A deterministic, review-first migration tool for moving supported pre-1.0 LangGraph Python code to the LangGraph v1 agent API.
+
+**Phase 1 status:** Complete for the explicitly documented R001–R003 migration scope. Phase 1 does not claim behavioural equivalence or enterprise deployment readiness.
+
+## What it does
+
+The tool scans a Python project, identifies supported legacy agent patterns, applies deterministic LibCST transformations, validates the resulting Python syntax, and presents per-file diffs for human approval.
+
+It keeps generated candidates separate from approved deliverables:
+
+- **Candidate output** contains every successfully transformed and syntax-validated file, including files later rejected during review.
+- **Approved output** contains only files explicitly approved by the reviewer.
+- `migration_report.json` is written to the candidate output directory and records processing, diagnostics, errors, and review outcomes.
+
+The input project is read; migrated files are written to output directories rather than modifying source files in place.
+
+## Phase 1 migration rules
+
+| Rule | Transformation | Boundary |
+|---|---|---|
+| R001 | `from langgraph.prebuilt import create_react_agent` → `from langchain.agents import create_agent` | Supported unaliased import; unrelated symbols in mixed imports are retained in their original module |
+| R002 | `create_react_agent(...)` → `create_agent(...)` | Only when the supported import was identified in that file |
+| R003 | `prompt=` → `system_prompt=` | Only on the supported call and only when the value is a simple string literal |
+
+The engine analyzes imports first, then applies **R001 → R003 → R002**. This order is intentional: R003 identifies the original call name, which R002 subsequently renames.
+
+Unsupported patterns are not guessed at. See [ADR-001](docs/adr/ADR-001-deterministic-migration-rules.md) for the decision, detailed boundaries, and known limitations.
+
+## Requirements
+
+- Python 3.13 or newer
+- [uv](https://docs.astral.sh/uv/)
+
+## Setup
+
+From the repository root:
+
+```bash
+uv sync
+```
+
+This installs project and development dependencies from `pyproject.toml` and `uv.lock`.
+
+## Run a migration
+
+```bash
+uv run langgraph-migrate migrate /path/to/your/langgraph-project
+```
+
+The command prompts for approval or rejection of each successfully processed Python file.
+
+Optional explicit destinations:
+
+```bash
+uv run langgraph-migrate migrate /path/to/your/langgraph-project \
+  --output /path/to/migration-candidates \
+  --approved-output /path/to/migration-approved
+```
+
+If `--output` is omitted, the candidate directory is created beside the input directory using the name:
+
+```text
+<input-directory-name>_migration_output
+```
+
+If `--approved-output` is omitted, the approved directory is created beside the input directory using the name:
+
+```text
+<input-directory-name>_approved_output
+```
+
+The output manager protects the input tree from being selected as the candidate output and asks before replacing an existing candidate output directory. Review the prompt carefully before confirming replacement.
+
+## Understand the outputs
+
+For an input directory named `sample_langgraph_project`, the default layout is:
+
+```text
+parent/
+├── sample_langgraph_project/                       # Original source; not modified in place
+├── sample_langgraph_project_migration_output/      # Candidate output + migration_report.json
+└── sample_langgraph_project_approved_output/       # Explicitly approved files only
+```
+
+A file can be present in candidate output but absent from approved output if it was rejected. A file with a manual-review diagnostic can still be processed and offered for review if the transformed source passes syntax validation. A failed file is recorded in the report and is not sent for review.
+
+**Use the approved output as the reviewed deliverable.** Do not treat approval as proof of behavioural equivalence: the current validator checks Python syntax, not application runtime behaviour.
+
+## Architecture at a glance
+
+The implementation is intentionally layered:
+
+- **CLI layer** — accepts user input and wires the migration workflow.
+- **Orchestration layer** — coordinates scanning, per-file processing, review, output creation, and reporting.
+- **Analysis and rule layer** — uses LibCST to identify supported imports and apply the three deterministic transformations.
+- **Validation layer** — checks transformed Python syntax before candidate files are written.
+- **Review and reporting layers** — expose diffs, capture human decisions, create approved output, and persist the run report.
+
+### End-to-end migration sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant CLI
+    participant Coordinator
+    participant Output as OutputManager
+    participant Scanner as DirectoryScanner
+    participant Processor as FileProcessor
+    participant Engine as MigrationEngine
+    participant Validator as SyntaxValidator
+    participant Reviewer as HumanReviewer
+    participant Approved as ApprovedOutputManager
+    participant Reporter as MigrationReporter
+
+    User->>CLI: migrate(input, candidate, approved)
+    CLI->>Coordinator: migrate(...)
+    Coordinator->>Output: prepare candidate directory
+    Output-->>Coordinator: candidate path
+    Coordinator->>Scanner: scan input recursively
+    Scanner-->>Coordinator: relative Python file paths
+
+    loop Each discovered Python file
+        Coordinator->>Processor: process(source, candidate)
+        Processor->>Engine: migrate(source code)
+        Engine->>Engine: Parse + analyze imports
+        Engine->>Engine: Apply R001 → R003 → R002
+        Engine-->>Processor: migrated code + diagnostics
+        Processor->>Validator: validate migrated code
+        alt Syntax valid
+            Validator-->>Processor: valid
+            Processor->>Processor: Write candidate file
+            Processor-->>Coordinator: diagnostics / success
+        else Syntax invalid or processing exception
+            Validator-->>Processor: validation failure
+            Processor-->>Coordinator: file error
+        end
+    end
+
+    loop Each successfully processed file
+        Coordinator->>Reviewer: show unified diff
+        Reviewer-->>Coordinator: approve / reject
+    end
+
+    Coordinator->>Approved: copy explicitly approved files
+    Approved-->>Coordinator: approved output prepared
+    Coordinator->>Reporter: build and write run report
+    Reporter-->>Coordinator: migration_report.json
+    Coordinator-->>CLI: MigrationRunResult
+    CLI-->>User: summary and output locations
+```
+
+The candidate directory retains all successfully transformed, syntax-valid files. The approved directory receives only files explicitly approved during review. Per-file failures are recorded and do not prevent later files from being attempted.
+
+## Project structure
+
+```text
+langgraph-migration-agent/
+├── src/
+│   └── langgraph_migration_agent/
+│       ├── analysis/
+│       │   └── import_analyzer.py
+│       ├── migration/
+│       │   ├── directory_scanner.py
+│       │   ├── diff_generator.py
+│       │   ├── file_processor.py
+│       │   ├── migration_coordinator.py
+│       │   ├── migration_engine.py
+│       │   ├── migration_result.py
+│       │   ├── migration_run_result.py
+│       │   └── output_manager.py
+│       ├── reporting/
+│       │   ├── migration_report.py
+│       │   └── migration_reporter.py
+│       ├── reviewing/
+│       │   ├── approved_output_manager.py
+│       │   ├── file_review_decision.py
+│       │   └── human_reviewer.py
+│       ├── rules/
+│       │   ├── r001_import_migration.py
+│       │   ├── r002_call_rename.py
+│       │   └── r003_prompt_rename.py
+│       ├── validation/
+│       └── cli.py
+├── tests/
+│   ├── e2e/
+│   ├── fixtures/
+│   ├── migration/
+│   ├── reporting/
+│   ├── reviewing/
+│   ├── validation/
+│   ├── test_r002_call_rename.py
+│   └── test_r003_prompt_rename.py
+├── docs/
+│   └── adr/
+│       └── ADR-001-deterministic-migration-rules.md
+├── pyproject.toml
+├── uv.lock
+└── README.md
+```
+
+**How the code is organized:** `MigrationCoordinator` is the run-level orchestrator. It delegates file discovery and per-file transformation to the migration package. `MigrationEngine` uses `ImportAnalyzer` and the rule transformers. Review and reporting are separate packages so that migration, approval, and run evidence remain distinct responsibilities.
+
+## Development and tests
+
+Install the project and development dependencies:
+
+```bash
+uv sync
+```
+
+Run the complete test suite:
+
+```bash
+uv run pytest
+```
+
+Run tests by area when iterating:
+
+```bash
+uv run pytest tests/test_r002_call_rename.py
+uv run pytest tests/test_r003_prompt_rename.py
+uv run pytest tests/migration/
+uv run pytest tests/reviewing/
+uv run pytest tests/reporting/
+uv run pytest tests/validation/
+uv run pytest tests/e2e/
+```
+
+### Why test-driven development (TDD)?
+
+This project performs automated source-code transformations. A small incorrect rewrite can silently alter application behaviour or produce a migration that looks plausible but is wrong. We therefore emphasize a test-first workflow:
+
+1. **Define the expected source transformation** — write the input and expected output for a migration rule or edge case.
+2. **Prove the current implementation fails that expectation** — establish that the test detects the missing behaviour.
+3. **Implement the smallest deterministic change** — keep the transformation narrow and aligned with the documented rule.
+4. **Run focused tests, then the full suite** — catch both local regressions and interactions with the rest of the pipeline.
+
+TDD is especially valuable here because it gives each migration rule an executable contract, protects previously supported syntax patterns as new cases are added, and makes deterministic behaviour repeatable. Tests also document what the tool intentionally does not transform.
+
+The test strategy is layered: rule-level tests validate exact code rewrites; component tests validate scanning, processing, validation, review, and reporting; integration/E2E tests validate the complete migration workflow across a sample project.
+
+The project owner reported all 56 tests passing after CLI integration. A separate real sample-project CLI run processed four Python files, approved all four, and reported zero rejected and zero failed files.
+
+## Code map
+
+| Area | Important files | Responsibility |
+|---|---|---|
+| CLI | `src/langgraph_migration_agent/cli.py` | Typer command and dependency wiring |
+| Migration orchestration | `migration/migration_coordinator.py` | Coordinates scanning, per-file processing, review, approved output, and reporting |
+| Output safety | `migration/output_manager.py` | Prepares candidate output and applies path/replacement safeguards |
+| Discovery and file processing | `migration/directory_scanner.py`, `migration/file_processor.py` | Recursively discovers Python files and processes each file |
+| Migration engine | `migration/migration_engine.py`, `migration/migration_result.py` | LibCST parse/analyze/transform pipeline and per-file result |
+| Import analysis | `analysis/import_analyzer.py` | Identifies supported unaliased imports |
+| Rules | `rules/r001_import_migration.py`, `rules/r002_call_rename.py`, `rules/r003_prompt_rename.py` | Deterministic source transformations |
+| Syntax validation | `validation/` | Validates transformed Python syntax before writing |
+| Review | `migration/diff_generator.py`, `reviewing/` | Generates diffs, captures decisions, and creates approved output |
+| Reporting | `reporting/` | Builds and writes `migration_report.json` |
+| Tests | `tests/` | Rule, component, integration, and E2E coverage |
+
+## Documentation
+
+- [ADR-001: Phase 1 architecture and migration decision](docs/adr/ADR-001-deterministic-migration-rules.md) - Documents the Phase 1 architecture, deterministic migration decisions, execution workflow, and operational boundaries.
+- [Project roadmap](ROADMAP.md) — planned phases and future capabilities (maintained separately)
+- [Unaccounted edge cases](UNACCOUNTED_EDGE_CASES.md) — known deferred cases and follow-up test ideas (maintained separately)
+
+## Current limitations
+
+- Aliased `create_react_agent` imports are not migrated.
+- R003 does not rename `prompt=` when its value is a variable, call, or other non-string-literal expression.
+- Import analysis is not scope-aware; a local parameter or declaration shadowing `create_react_agent` can be incorrectly treated as the imported function by R002/R003. This is documented and deferred.
+- Existing target-import detection, duplicate-import prevention, and import merging are deferred.
+- Syntax validation does not establish runtime or behavioural correctness.
+- Phase 1 does not include LLM-assisted migration, agent orchestration, resumable workflows, sandboxing, policy enforcement, or enterprise deployment controls.
+
+See ADR-001 and the roadmap before extending the migration scope.
+
