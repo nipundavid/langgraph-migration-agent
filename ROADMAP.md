@@ -95,13 +95,22 @@ duplicate migration logic.
 
 ### Current status
 
-The core deterministic migration workflow, review flow, reporting and
-sample-project end-to-end test have been implemented. The user has
-reported that the end-to-end test and full test suite pass.
+Phase 1 is complete. The deterministic migration workflow,
+CLI integration, human review, candidate/approved output
+separation, JSON reporting, and sample-project end-to-end
+workflow have been implemented.
 
-**Remaining milestone:** complete and verify CLI integration so the
-project can be run against an actual input repository through its
-user-facing command.
+The project owner has reported that the full test suite
+passes and has exercised the CLI against a sample project.
+
+Phase 1 establishes the deterministic foundation for
+subsequent LLM-assisted migration capabilities.
+
+### Completion status
+
+All planned Phase 1 implementation milestones are complete.
+Behavioural equivalence verification and enterprise
+deployment readiness remain outside Phase 1 scope.
 
 ### Explicit exclusions from Phase 1
 
@@ -116,8 +125,10 @@ The following are intentionally deferred:
 -   Fine-tuning.
 -   Evaluation dashboards.
 
-These should not be introduced until the deterministic migration engine
-and its CLI are complete.
+These capabilities are intentionally deferred to subsequent
+phases. They are not part of the completed Phase 1 scope and
+should be introduced only according to the objectives and
+exit criteria defined for their respective phases.
 
 ------------------------------------------------------------------------
 
@@ -212,10 +223,13 @@ a concrete requirement makes them necessary.
 
 ## Immediate next milestone
 
-Complete Phase 1 CLI integration and verify the complete user journey by
-running the CLI against the sample LangGraph project. Confirm that
-candidate output, approved output and the JSON migration report are
-produced as expected, and that review decisions are respected.
+
+Begin Phase 2: LLM-Assisted Contextual Migration.
+
+Define the first set of migration scenarios that cannot
+be safely resolved through deterministic rules alone.
+Establish the contextual analysis and structured proposal
+contracts before implementing LLM-assisted transformations.
 
 ## Project change-control note
 
