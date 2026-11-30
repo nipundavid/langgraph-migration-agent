@@ -9,6 +9,9 @@ from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
 from langgraph_migration_agent.reviewing.approved_output_manager import (
     ApprovedOutputManager,
 )
+from langgraph_migration_agent.reporting.migration_reporter import (
+    MigrationReporter,
+)
 
 
 class MigrationCoordinator:
@@ -21,6 +24,7 @@ class MigrationCoordinator:
         diff_generator: DiffGenerator,
         human_reviewer: HumanReviewer,
         approved_output_manager: ApprovedOutputManager,
+        migration_reporter: MigrationReporter,
     ):
         # Dependencies responsible for individual migration operations.
         self.directory_scanner = directory_scanner
@@ -31,6 +35,9 @@ class MigrationCoordinator:
         self.diff_generator = diff_generator
         self.human_reviewer = human_reviewer
         self.approved_output_manager = approved_output_manager
+
+        # Dependency responsible for generating and writing migration reports.
+        self.migration_reporter = migration_reporter
 
     def migrate(
         self,
@@ -126,8 +133,7 @@ class MigrationCoordinator:
             decisions=review_decisions,
         )
 
-        # Return migration execution and human review outcomes.
-        return MigrationRunResult(
+        run_result = MigrationRunResult(
             processed_files=processed_files,
             manual_review=manual_review,
             errors=errors,
@@ -135,3 +141,18 @@ class MigrationCoordinator:
             approved_files=approved_files,
             rejected_files=rejected_files,
         )
+
+        # Build the extended report from migration and review outcomes.
+        report = self.migration_reporter.build(
+        run_result=run_result,
+        input_path=input_path,
+        output_path=prepared_output_path,
+    )
+
+        # Persist the report alongside candidate migrated files.
+        self.migration_reporter.write(
+            report=report,
+            output_path=prepared_output_path,
+        )
+
+        return run_result

@@ -1,8 +1,5 @@
 from pathlib import Path
 from textwrap import dedent
-
-import pytest
-
 from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
 from langgraph_migration_agent.migration.file_processor import FileProcessor
@@ -11,6 +8,9 @@ from langgraph_migration_agent.migration.migration_run_result import MigrationRu
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
 from langgraph_migration_agent.reviewing.file_review_decision import FileReviewDecision
+from langgraph_migration_agent.reporting.migration_reporter import (
+    MigrationReporter,
+)
 
 
 class FakeFileProcessor:
@@ -46,6 +46,7 @@ def create_coordinator(file_processor):
         diff_generator=DiffGenerator(),
         human_reviewer=FakeHumanReviewer(),
         approved_output_manager=ApprovedOutputManager(),
+        migration_reporter=MigrationReporter(),
     )
 
 
@@ -187,6 +188,7 @@ def test_coordinator_reviews_and_approves_migrated_file(tmp_path):
         diff_generator=DiffGenerator(),
         human_reviewer=FakeHumanReviewer(),
         approved_output_manager=ApprovedOutputManager(),
+        migration_reporter=MigrationReporter(),
     )
 
     result = coordinator.migrate(
@@ -230,6 +232,7 @@ def test_coordinator_excludes_rejected_file_from_approved_output(tmp_path):
         diff_generator=DiffGenerator(),
         human_reviewer=FakeHumanReviewer(),
         approved_output_manager=ApprovedOutputManager(),
+        migration_reporter=MigrationReporter(),
     )
 
     result = coordinator.migrate(
@@ -283,6 +286,7 @@ def test_coordinator_handles_mixed_review_decisions(tmp_path):
         diff_generator=DiffGenerator(),
         human_reviewer=FakeHumanReviewer(),
         approved_output_manager=ApprovedOutputManager(),
+        migration_reporter=MigrationReporter(),
     )
 
     result = coordinator.migrate(
@@ -339,6 +343,7 @@ def test_coordinator_does_not_review_failed_files(tmp_path):
         diff_generator=DiffGenerator(),
         human_reviewer=reviewer,
         approved_output_manager=ApprovedOutputManager(),
+        migration_reporter=MigrationReporter(),
     )
 
     result = coordinator.migrate(
@@ -359,3 +364,36 @@ def test_coordinator_does_not_review_failed_files(tmp_path):
 
     assert (approved_path / "agent.py").exists()
     assert not (approved_path / "broken.py").exists()
+
+def test_coordinator_persists_migration_report(tmp_path):
+    input_path = tmp_path / "source"
+    input_path.mkdir()
+
+    (input_path / "agent.py").write_text(
+        "old_agent()\n",
+        encoding="utf-8",
+    )
+
+    output_path = tmp_path / "migration_output"
+
+    coordinator = create_coordinator(FakeFileProcessor())
+
+    result = coordinator.migrate(
+        input_path=input_path,
+        output_path=output_path,
+    )
+
+    report_path = output_path / "migration_report.json"
+
+    assert report_path.exists()
+
+    import json
+
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert data["input_path"] == str(input_path)
+    assert data["output_path"] == str(output_path)
+    assert data["processed_files"] == ["agent.py"]
+    assert data["approved_files"] == ["agent.py"]
+    assert data["rejected_files"] == []
+    assert data["approved_count"] == 1

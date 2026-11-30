@@ -64,3 +64,10 @@ def test_reporter_writes_json_report(tmp_path):
     }
     assert data["approved_files"] == ["agent.py"]
     assert data["rejected_files"] == ["tools.py"]
+    assert data["total_files"] == 2
+    assert data["processed_count"] == 1
+    assert data["manual_review_count"] == 0
+    assert data["failed_count"] == 1
+    assert data["approved_count"] == 1
+    assert data["rejected_count"] == 1
+    assert data["status"] == "completed_with_issues"

@@ -31,15 +31,30 @@ class MigrationReporter:
                 str(path) for path in run_result.rejected_files
             ],
         )
+    
     def write(
         self,
         report: MigrationReport,
         output_path: Path,
     ) -> Path:
+        # Store the report alongside the candidate migrated files.
+        output_path.mkdir(parents=True, exist_ok=True)
         report_path = output_path / "migration_report.json"
 
+        # Include both stored fields and computed report metrics.
+        report_data = {
+            **report.__dict__,
+            "total_files": report.total_files,
+            "processed_count": report.processed_count,
+            "manual_review_count": report.manual_review_count,
+            "failed_count": report.failed_count,
+            "approved_count": report.approved_count,
+            "rejected_count": report.rejected_count,
+            "status": report.status,
+        }
+
         report_path.write_text(
-            json.dumps(report.__dict__, indent=4),
+            json.dumps(report_data, indent=4),
             encoding="utf-8",
         )
 
