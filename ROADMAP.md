@@ -1,221 +1,206 @@
-# LangGraph Migration Agent --- Roadmap
+# LangGraph Migration Agent — Roadmap
 
 ## Project context
 
-The LangGraph Migration Agent is an enterprise-grade migration tool
-designed to migrate Python applications built on pre-v1 LangGraph APIs
-to LangGraph v1.
+The LangGraph Migration Agent is an enterprise-grade migration tool designed to migrate Python applications built on pre-v1 LangGraph APIs to LangGraph v1.
 
-This is intended to become a production-ready, deployable engineering
-product---not a demo or a one-off migration script. The project will
-evolve incrementally, with deterministic transformations and explicit
-validation forming the foundation before introducing LLM-assisted
-reasoning and agentic orchestration.
+This is intended to become a production-ready, deployable engineering product—not a demo or a one-off migration script. The project evolves incrementally: deterministic transformations and explicit validation establish the foundation before contextual LLM assistance, stateful orchestration, and enterprise deployment capabilities are introduced.
 
-The roadmap is organized into four phases. Each phase has a defined
-scope and exit criteria so that complexity is introduced deliberately,
-and the system remains testable and maintainable throughout its
-development.
+The roadmap has four phases. Each phase has core objectives and exit criteria. **Migration-rule expansion is deliberately scheduled only after the core tasks of the relevant phase have been completed.** This prevents rule growth from distracting from the architectural objectives of each phase.
+
+## Source of truth for migration changes
+
+The primary reference for identifying LangGraph v1 migration changes is the official [LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1).
+
+The guide must be reviewed as the migration agent evolves. Every proposed rule must record its source documentation, source pattern, target behaviour, safety classification, transformation conditions, diagnostics, and tests.
+
+The presence of a change in the guide does not mean it is safe to automate. Each candidate must be classified as:
+
+1. **Deterministic:** A narrowly defined transformation can be made safely from syntax or statically available evidence.
+2. **Context-dependent:** The correct transformation depends on surrounding code, graph structure, types, or runtime intent.
+3. **Manual migration:** Application-specific decisions are required; the tool should explain the issue rather than guess.
+4. **Environment/dependency change:** The migration concerns package versions, Python versions, configuration, or runtime setup rather than a source-code rewrite.
+
+Rules must not be invented from assumptions or unrelated migration advice. If the official guide links to another authoritative document for a specific change, record that reference explicitly.
 
 ## Guiding principles
 
--   **Deterministic first:** Start with documented, predictable
-    transformations before introducing probabilistic LLM-based changes.
--   **Validate every change:** Parse and validate transformed Python
-    code before writing it to the candidate output.
--   **Human oversight:** Keep proposed changes reviewable, with explicit
-    approval and rejection.
--   **Separate candidate from approved output:** Never treat generated
-    migration output as approved merely because transformation
-    succeeded.
--   **Incremental architecture:** Keep migration rules, orchestration,
-    review, reporting and user interfaces separated.
--   **Production readiness:** Treat reliability, security, observability
-    and operational controls as core engineering concerns---not as
-    afterthoughts.
+- **Deterministic first:** Prefer predictable transformations for unambiguous documented changes.
+- **Validate every change:** Parse and validate transformed Python code before writing it to candidate output.
+- **Human oversight:** Keep proposed changes reviewable, with explicit approval and rejection.
+- **Separate candidate from approved output:** Transformation success must never imply approval.
+- **Documentation traceability:** Every migration rule must link to its authoritative source and tests.
+- **Incremental architecture:** Keep rule discovery, analysis, transformation, orchestration, review, reporting, and user interfaces separated.
+- **Phase discipline:** Complete each phase's core objectives before expanding migration-rule coverage within that phase.
+- **Production readiness:** Treat reliability, security, observability, and operational controls as core engineering concerns—not afterthoughts.
 
 ---
 
-## Phase 1 --- Deterministic Migration Engine
+## Phase 1 — Deterministic Migration Engine
 
-**Objective:** Build a rules-based migration tool using LibCST, without
-LLM involvement.
+**Objective:** Build and release a rules-based migration tool using LibCST, without LLM involvement.
 
-### Scope
+### Core scope
 
--   Repository and Python file scanning.
--   Dependency and import analysis.
--   Deterministic migration rules R001--R003.
--   Syntax validation after transformation.
--   Per-file error handling and diagnostics.
--   Candidate output generation.
--   Unified diff generation.
--   Human approval or rejection per file.
--   Separate approved-output generation.
--   JSON migration report.
--   Unit, integration, regression and end-to-end tests.
--   CLI entry point for running migrations against real projects.
+- Repository and Python file scanning.
+- Import analysis.
+- Deterministic migration rules R001–R003.
+- Syntax validation after transformation.
+- Per-file error handling and diagnostics.
+- Candidate output generation.
+- Unified diff generation.
+- Human approval or rejection per file.
+- Separate approved-output generation.
+- JSON migration report.
+- Unit, integration, regression, and end-to-end tests.
+- CLI entry point for running migrations against real projects.
 
-### Initial migration rules
-
-The first release is deliberately limited to three deterministic rules
-derived from the agreed LangGraph v1 migration guidance.
+### Released migration rules
 
 | Rule | Transformation |
 | --- | --- |
-| R001 --- Import migration | `from langgraph.prebuilt import create_react_agent` → `from langchain.agents import create_agent` |
-| R002 --- Call rename | `create_react_agent(...)` → `create_agent(...)`, only in files where the documented import was identified |
-| R003 --- Keyword rename | `prompt=` → `system_prompt=` on the migrated call, only when the value is a string literal |
+| R001 — Import migration | `from langgraph.prebuilt import create_react_agent` → `from langchain.agents import create_agent` |
+| R002 — Call rename | `create_react_agent(...)` → `create_agent(...)`, only in files where the documented import was identified |
+| R003 — Keyword rename | `prompt=` → `system_prompt=` on the migrated call, only when the value is a string literal |
 
 **Transformation order:** R001 → R003 → R002.
 
-The initial scope does not include unrelated or undocumented
-transformations such as `initialize_agent`, `.run()` → `.invoke()`, or
-`langchain.callbacks` → `langchain_core.callbacks`.
+The initial scope intentionally excluded unrelated or unsupported transformations such as `initialize_agent`, `.run()` → `.invoke()`, and `langchain.callbacks` → `langchain_core.callbacks`.
 
-### Exit criteria
+### Exit criteria and status
 
-A user can run the CLI against a LangGraph project, inspect proposed
-changes, approve or reject individual files, and receive:
+Phase 1 is complete and was published as the `v0.1.0` milestone. The deterministic workflow, CLI, review flow, candidate/approved output separation, JSON reporting, and sample-project end-to-end workflow have been implemented. The project owner reported the full test suite passing and exercised the CLI against a sample project.
 
--   Candidate migration output.
--   Approved output containing only approved files.
--   A migration report containing processing, diagnostic, error and
-    review outcomes.
-
-The CLI must exercise the actual migration workflow rather than
-duplicate migration logic.
-
-### Current status
-
-The core deterministic migration workflow, review flow, reporting and
-sample-project end-to-end test have been implemented. The user has
-reported that the end-to-end test and full test suite pass.
-
-**Remaining milestone:** complete and verify CLI integration so the
-project can be run against an actual input repository through its
-user-facing command.
-
-### Explicit exclusions from Phase 1
-
-The following are intentionally deferred:
-
--   LLM integration.
--   LangGraph-based orchestration.
--   MCP integration.
--   Long-term memory.
--   Database or external workflow persistence infrastructure.
--   FastAPI.
--   Fine-tuning.
--   Evaluation dashboards.
-
-These should not be introduced until the deterministic migration engine
-and its CLI are complete.
+Phase 1 does not claim behavioural equivalence or enterprise deployment readiness. Syntax validation establishes syntactic validity only.
 
 ---
 
-## Phase 2 --- LLM-Assisted Contextual Migration
+## Phase 2 — LLM-Assisted Contextual Migration
 
-**Objective:** Introduce LLM assistance for migration cases that cannot
-be safely or practically resolved through deterministic rules alone.
+**Objective:** Introduce controlled LLM assistance for migration scenarios that cannot be safely or practically resolved through deterministic rules alone.
 
-### Scope
+### Core scope
 
--   Identify migration cases that deterministic rules cannot resolve.
--   Context-aware code analysis.
--   Context gathering across related files.
--   LLM-assisted transformation proposals.
--   Structured transformation output.
--   Validation of LLM-generated changes.
--   Retry and correction mechanisms.
--   Human review of proposed changes.
+- Identify migration cases that deterministic rules cannot resolve safely.
+- Context-aware code analysis.
+- Context gathering across related files.
+- Structured migration proposal contracts.
+- LLM-assisted transformation proposals.
+- Validation of LLM-generated changes.
+- Retry and correction mechanisms with bounded execution.
+- Human review of proposed changes.
+- Clear separation between deterministic transformations and LLM-proposed changes.
+- Tests for proposal validity, validation failures, retries, and review outcomes.
+
+### Rule expansion — only after Phase 2 core scope is complete
+
+After the Phase 2 core capabilities and their exit criteria are complete, add **three additional migration rules** selected from the official LangGraph v1 migration guide.
+
+The three rules must be selected through documented rule discovery and safety classification. Do not pre-commit to specific API transformations before reviewing their exact documented behaviour and implementation risks.
+
+For each selected rule:
+
+- assign a unique rule identifier;
+- link the exact official documentation section;
+- define supported and unsupported source patterns;
+- determine whether it is genuinely deterministic or requires contextual assistance;
+- implement the appropriate transformation or diagnostic;
+- add focused, regression, integration, and end-to-end tests.
 
 ### Exit criteria
 
-The system can handle selected complex migration cases with contextual
-LLM assistance while retaining validation, diagnostics and human
-oversight.
+- Selected complex migration cases can be analyzed with contextual LLM assistance.
+- LLM proposals use a defined, validated structure.
+- Invalid or unsafe proposals cannot bypass validation or human review.
+- Retries are bounded and observable.
+- Three additional migration rules have been documented, implemented or explicitly classified as requiring a different handling path, and tested.
+- Existing Phase 1 rules remain regression-tested.
 
 ---
 
-## Phase 3 --- LangGraph Agentic Orchestration
+## Phase 3 — LangGraph Agentic Orchestration
 
-**Objective:** Evolve the migration workflow into a stateful,
-recoverable LangGraph workflow.
+**Objective:** Evolve the migration workflow into a stateful, recoverable LangGraph workflow.
 
-### Scope
+### Core scope
 
--   LangGraph-based workflow orchestration.
--   Explicit workflow states and transitions.
--   Checkpointing and persistence.
--   Pause and resume.
--   Failure recovery.
--   Human-in-the-loop workflows.
--   Observability and execution tracing.
--   Migration progress and state tracking.
+- LangGraph-based workflow orchestration.
+- Explicit workflow state and transitions.
+- Checkpointing and persistence.
+- Pause and resume.
+- Failure recovery.
+- Human-in-the-loop workflow nodes.
+- Observability and execution tracing.
+- Migration progress and state tracking.
+- Idempotent and recoverable workflow execution.
+- Tests for interruption, resume, recovery, and state consistency.
+
+### Rule expansion — only after Phase 3 core scope is complete
+
+After the orchestration capabilities and their exit criteria are complete, add **one additional migration rule** selected from the official LangGraph v1 migration guide.
+
+Select the rule through the same documented discovery and safety-classification process. Its implementation must integrate with the established migration workflow without bypassing validation, review, diagnostics, or reporting.
 
 ### Exit criteria
 
-Migration workflows can be paused, resumed, inspected and recovered
-without losing execution state.
+- Migration workflows can be paused, resumed, inspected, and recovered without losing execution state.
+- Checkpoint and recovery behaviour is tested.
+- Human approval and rejection are represented as explicit workflow state.
+- One additional migration rule has been documented, implemented or explicitly classified, and tested.
+- Existing migration rules and contextual migration behaviour remain regression-tested.
 
 ---
 
-## Phase 4 --- Enterprise Readiness and Deployment
+## Phase 4 — Enterprise Readiness and Deployment
 
-**Objective:** Prepare the migration agent for secure, controlled
-enterprise deployment and operation.
+**Objective:** Prepare the migration agent for secure, governed, controlled enterprise deployment and operation.
 
-### Scope
+### Core scope
 
--   Secure code execution and sandboxing.
--   Repository and filesystem access controls.
--   Policy-driven migration controls.
--   Security and auditability.
--   Configuration management.
--   Deployment architecture.
--   Operational monitoring and logging.
--   Scalability and reliability.
--   Enterprise integration considerations.
+- Secure code execution and sandboxing.
+- Repository and filesystem access controls.
+- Policy-driven migration controls.
+- Security and auditability.
+- Configuration and secrets management.
+- Deployment architecture.
+- Operational monitoring and logging.
+- Scalability and reliability.
+- Enterprise integration considerations.
+- Operational runbooks and supportability.
+- Security, failure, and deployment testing.
+
+### Rule expansion — only after Phase 4 core scope is complete
+
+After the enterprise-readiness core capabilities and their exit criteria are complete, review the remaining migration changes inventoried from the official LangGraph v1 migration guide.
+
+Add the remaining rules only where they can be implemented safely and supported operationally. Context-dependent, manual, or environment/dependency changes must remain clearly classified and must not be forced into automatic source transformations.
 
 ### Exit criteria
 
-The migration agent can be deployed and operated in an enterprise
-environment with appropriate security, governance and operational
-controls.
+- The migration agent can be deployed and operated in an enterprise environment with appropriate security, governance, and operational controls.
+- Remaining in-scope migration changes from the official guide have been assessed and either implemented with tests or explicitly documented as manual, context-dependent, or environment/dependency work.
+- Rule execution, review decisions, and migration outcomes are auditable.
+- Security, reliability, and deployment controls have been validated.
 
-----
+---
 
 ## Phase progression
 
-The phases represent a deliberate evolution of the system:
+The phases represent a deliberate evolution:
 
-1.  **Rules --- Phase 1:** Deterministic code transformations with
-    validation and human review.
-2.  **Intelligence --- Phase 2:** Contextual, LLM-assisted
-    transformation proposals.
-3.  **Orchestration --- Phase 3:** Stateful, recoverable agentic
-    workflows.
-4.  **Enterprise --- Phase 4:** Security, governance, deployment and
-    operational readiness.
+1. **Deterministic foundation — Phase 1:** Initial source transformations, validation, review, reporting, and CLI.
+2. **Contextual intelligence — Phase 2:** LLM-assisted migration, followed by three additional documented migration rules.
+3. **Stateful orchestration — Phase 3:** Recoverable LangGraph workflows, followed by one additional documented migration rule.
+4. **Enterprise operation — Phase 4:** Security, governance, and deployment, followed by assessment and implementation of the remaining suitable migration rules.
 
-Each phase builds on the capabilities established by the preceding
-phase. Later-phase capabilities should not be pulled into Phase 1 unless
-a concrete requirement makes them necessary.
+The order is intentional: complete the core engineering objectives of a phase before expanding its migration-rule catalogue.
 
 ## Immediate next milestone
 
+Begin Phase 2 core work. First define the migration scenarios that cannot be safely resolved by the current deterministic rules, then establish the contextual analysis, structured proposal, validation, retry, and human-review contracts.
 
-Begin Phase 2: LLM-Assisted Contextual Migration.
-
-Define the first set of migration scenarios that cannot
-be safely resolved through deterministic rules alone.
-Establish the contextual analysis and structured proposal
-contracts before implementing LLM-assisted transformations.
+Do not begin the three Phase 2 rule additions until the Phase 2 core scope and exit criteria are complete.
 
 ## Project change-control note
 
-Repository changes should remain under the user's control. Code and
-documentation changes can be prepared as local files, patches or
-commands for review and application. Do not commit, push, merge or
-modify GitHub directly unless explicitly authorized by the user.
+Repository changes remain under the project owner's control. Documentation and code changes should be prepared for review and applied only with explicit authorization. Do not commit, push, merge, tag, or publish releases without explicit authorization.

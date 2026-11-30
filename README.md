@@ -16,7 +16,26 @@ It keeps generated candidates separate from approved deliverables:
 
 The input project is read; migrated files are written to output directories rather than modifying source files in place.
 
-## Phase 1 migration rules
+## Migration guide and rule provenance
+
+The **official LangGraph v1 migration guide** is the authoritative starting point for identifying migration changes:
+
+[LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1)
+
+Every migration rule added to this project must be traceable to the relevant section of this guide (or to another explicitly approved official source where the guide refers elsewhere). The guide is reviewed phase by phase; its entire contents are not assumed to be safely automatable.
+
+Each candidate rule must be assessed for:
+
+- the source API or pattern and its recommended target;
+- the exact documentation reference;
+- whether it is deterministic, context-dependent, manual, or an environment/dependency change;
+- the conditions under which an automated transformation is safe;
+- diagnostics for unsupported or ambiguous cases;
+- implementation and regression-test coverage.
+
+A documented migration change is not automatically a safe codemod. Complex graph restructuring, behavioural changes, and environment updates must not be rewritten as simple syntax substitutions.
+
+## Phase 1 migration rules — released baseline
 
 | Rule | Transformation | Boundary |
 | --- | --- | --- |
@@ -191,6 +210,7 @@ langgraph-migration-agent/
 │   ├── reporting/
 │   ├── reviewing/
 │   ├── validation/
+│   ├── test_cli.py
 │   ├── test_r002_call_rename.py
 │   └── test_r003_prompt_rename.py
 ├── docs/
@@ -198,6 +218,7 @@ langgraph-migration-agent/
 │       └── ADR-001-deterministic-migration-rules.md
 ├── pyproject.toml
 ├── uv.lock
+├── ROADMAP.md
 └── README.md
 ```
 
@@ -262,9 +283,10 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 
 ## Documentation
 
-- [ADR-001: Phase 1 architecture and migration decision](docs/adr/ADR-001-deterministic-migration-rules.md) - Documents the Phase 1 architecture, deterministic migration decisions, execution workflow, and operational boundaries.
-- [Project roadmap](ROADMAP.md) — planned phases and future capabilities (maintained separately)
-- [Unaccounted edge cases](UNACCOUNTED_EDGE_CASES.md) — known deferred cases and follow-up test ideas (maintained separately)
+- [Official LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1) — upstream reference used to inventory and validate migration-rule candidates.
+- [ADR-001: Phase 1 architecture and migration decision](docs/adr/ADR-001-deterministic-migration-rules.md) — Phase 1 architecture, deterministic migration decisions, execution workflow, and operational boundaries.
+- [Project roadmap](ROADMAP.md) — phase objectives, core deliverables, deferred rule-expansion milestones, and exit criteria.
+- [Unaccounted edge cases](UNACCOUNTED_EDGE_CASES.md) — known deferred cases and follow-up test ideas.
 
 ## Current limitations
 
@@ -276,4 +298,3 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 - Phase 1 does not include LLM-assisted migration, agent orchestration, resumable workflows, sandboxing, policy enforcement, or enterprise deployment controls.
 
 See ADR-001 and the roadmap before extending the migration scope.
-
