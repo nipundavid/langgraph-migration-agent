@@ -19,7 +19,7 @@ The input project is read; migrated files are written to output directories rath
 ## Phase 1 migration rules
 
 | Rule | Transformation | Boundary |
-|---|---|---|
+| --- | --- | --- |
 | R001 | `from langgraph.prebuilt import create_react_agent` → `from langchain.agents import create_agent` | Supported unaliased import; unrelated symbols in mixed imports are retained in their original module |
 | R002 | `create_react_agent(...)` → `create_agent(...)` | Only when the supported import was identified in that file |
 | R003 | `prompt=` → `system_prompt=` | Only on the supported call and only when the value is a simple string literal |
@@ -247,7 +247,7 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 ## Code map
 
 | Area | Important files | Responsibility |
-|---|---|---|
+| --- | --- | --- |
 | CLI | `src/langgraph_migration_agent/cli.py` | Typer command and dependency wiring |
 | Migration orchestration | `migration/migration_coordinator.py` | Coordinates scanning, per-file processing, review, approved output, and reporting |
 | Output safety | `migration/output_manager.py` | Prepares candidate output and applies path/replacement safeguards |

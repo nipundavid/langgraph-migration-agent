@@ -17,7 +17,7 @@ as supported behavior.
 
 ### Example
 
-``` python
+```python
 from langgraph.prebuilt import create_react_agent
 
 def helper():
@@ -38,7 +38,7 @@ function name matches that recorded name.
 As a result, **both** calls are renamed, including the call to the
 locally defined function inside `helper()`:
 
-``` python
+```python
 from langchain.agents import create_agent
 
 def helper():
@@ -59,7 +59,7 @@ Only the call that resolves to the imported
 `langgraph.prebuilt.create_react_agent` should be migrated. The locally
 shadowed function and its call should remain unchanged:
 
-``` python
+```python
 from langchain.agents import create_agent
 
 def helper():

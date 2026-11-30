@@ -34,7 +34,7 @@ development.
     and operational controls as core engineering concerns---not as
     afterthoughts.
 
-------------------------------------------------------------------------
+---
 
 ## Phase 1 --- Deterministic Migration Engine
 
@@ -61,18 +61,11 @@ LLM involvement.
 The first release is deliberately limited to three deterministic rules
 derived from the agreed LangGraph v1 migration guidance.
 
-  -----------------------------------------------------------------------------------------
-  Rule                                Transformation
-  ----------------------------------- -----------------------------------------------------
-  R001 --- Import migration           `from langgraph.prebuilt import create_react_agent` →
-                                      `from langchain.agents import create_agent`
-
-  R002 --- Call rename                `create_react_agent(...)` → `create_agent(...)`, only
-                                      in files where the documented import was identified
-
-  R003 --- Keyword rename             `prompt=` → `system_prompt=` on the migrated call,
-                                      only when the value is a string literal
-  -----------------------------------------------------------------------------------------
+| Rule | Transformation |
+| --- | --- |
+| R001 --- Import migration | `from langgraph.prebuilt import create_react_agent` → `from langchain.agents import create_agent` |
+| R002 --- Call rename | `create_react_agent(...)` → `create_agent(...)`, only in files where the documented import was identified |
+| R003 --- Keyword rename | `prompt=` → `system_prompt=` on the migrated call, only when the value is a string literal |
 
 **Transformation order:** R001 → R003 → R002.
 
@@ -95,22 +88,13 @@ duplicate migration logic.
 
 ### Current status
 
-Phase 1 is complete. The deterministic migration workflow,
-CLI integration, human review, candidate/approved output
-separation, JSON reporting, and sample-project end-to-end
-workflow have been implemented.
+The core deterministic migration workflow, review flow, reporting and
+sample-project end-to-end test have been implemented. The user has
+reported that the end-to-end test and full test suite pass.
 
-The project owner has reported that the full test suite
-passes and has exercised the CLI against a sample project.
-
-Phase 1 establishes the deterministic foundation for
-subsequent LLM-assisted migration capabilities.
-
-### Completion status
-
-All planned Phase 1 implementation milestones are complete.
-Behavioural equivalence verification and enterprise
-deployment readiness remain outside Phase 1 scope.
+**Remaining milestone:** complete and verify CLI integration so the
+project can be run against an actual input repository through its
+user-facing command.
 
 ### Explicit exclusions from Phase 1
 
@@ -125,12 +109,10 @@ The following are intentionally deferred:
 -   Fine-tuning.
 -   Evaluation dashboards.
 
-These capabilities are intentionally deferred to subsequent
-phases. They are not part of the completed Phase 1 scope and
-should be introduced only according to the objectives and
-exit criteria defined for their respective phases.
+These should not be introduced until the deterministic migration engine
+and its CLI are complete.
 
-------------------------------------------------------------------------
+---
 
 ## Phase 2 --- LLM-Assisted Contextual Migration
 
@@ -154,7 +136,7 @@ The system can handle selected complex migration cases with contextual
 LLM assistance while retaining validation, diagnostics and human
 oversight.
 
-------------------------------------------------------------------------
+---
 
 ## Phase 3 --- LangGraph Agentic Orchestration
 
@@ -177,7 +159,7 @@ recoverable LangGraph workflow.
 Migration workflows can be paused, resumed, inspected and recovered
 without losing execution state.
 
-------------------------------------------------------------------------
+---
 
 ## Phase 4 --- Enterprise Readiness and Deployment
 
@@ -202,7 +184,7 @@ The migration agent can be deployed and operated in an enterprise
 environment with appropriate security, governance and operational
 controls.
 
-------------------------------------------------------------------------
+----
 
 ## Phase progression
 
