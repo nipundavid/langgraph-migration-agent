@@ -695,7 +695,7 @@ Install/synchronise the project after registering the script:
 uv sync
 ```
 
-**Repository publication status (checked 30 November 2026):** the current GitHub `main` branch does not yet contain `src/langgraph_migration_agent/cli.py`, and its published `pyproject.toml` does not yet contain the `[project.scripts]` registration above. The CLI implementation and registration therefore need to be included in the next repository update before the command shown here is available to users cloning `main`. This ADR section documents the CLI integration expected in the local Phase 1 working version; it must not be read as evidence that the current published branch already exposes the command.
+The CLI implementation and package entry-point registration are present on the repository's main branch. The CLI delegates execution to MigrationCoordinator and does not implement migration logic itself.
 
 ## 11. Phase 1 Behaviour and Current Boundaries
 
