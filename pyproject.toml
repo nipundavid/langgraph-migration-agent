@@ -20,3 +20,6 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
 ]
+
+[project.scripts]
+langgraph-migrate = "langgraph_migration_agent.cli:app"
