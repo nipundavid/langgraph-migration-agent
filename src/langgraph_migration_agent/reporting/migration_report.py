@@ -17,6 +17,10 @@ class MigrationReport:
     # Files that failed processing, with their error messages.
     errors: dict[str, str]
 
+    # Human review outcomes.
+    approved_files: list[str]
+    rejected_files: list[str]
+
     @property
     def total_files(self) -> int:
         return len(self.processed_files) + len(self.errors)
@@ -39,3 +43,11 @@ class MigrationReport:
             return "completed_with_issues"
 
         return "completed"
+
+    @property
+    def approved_count(self) -> int:
+        return len(self.approved_files)
+
+    @property
+    def rejected_count(self) -> int:
+        return len(self.rejected_files)

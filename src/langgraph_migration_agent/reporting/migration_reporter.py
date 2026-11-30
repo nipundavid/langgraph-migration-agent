@@ -24,6 +24,12 @@ class MigrationReporter:
                 str(path): error
                 for path, error in run_result.errors.items()
             },
+            approved_files=[
+                str(path) for path in run_result.approved_files
+            ],
+            rejected_files=[
+                str(path) for path in run_result.rejected_files
+            ],
         )
     def write(
         self,

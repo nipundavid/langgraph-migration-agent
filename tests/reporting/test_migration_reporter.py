@@ -33,6 +33,8 @@ def test_reporter_builds_migration_report(tmp_path):
     assert report.errors == {
         "broken.py": "SyntaxError: invalid syntax"
     }
+    assert report.approved_files == []
+    assert report.rejected_files == []
 
 
 def test_reporter_writes_json_report(tmp_path):
@@ -42,6 +44,8 @@ def test_reporter_writes_json_report(tmp_path):
         processed_files=["agent.py"],
         manual_review={},
         errors={"broken.py": "SyntaxError: invalid syntax"},
+        approved_files=["agent.py"],
+        rejected_files=["tools.py"],
     )
 
     reporter = MigrationReporter()
@@ -58,3 +62,5 @@ def test_reporter_writes_json_report(tmp_path):
     assert data["errors"] == {
         "broken.py": "SyntaxError: invalid syntax"
     }
+    assert data["approved_files"] == ["agent.py"]
+    assert data["rejected_files"] == ["tools.py"]
