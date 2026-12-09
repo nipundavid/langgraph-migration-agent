@@ -5,7 +5,9 @@ from langgraph_migration_agent.migration.migration_result import MigrationResult
 from langgraph_migration_agent.rules.r001_import_migration import R001ImportMigration
 from langgraph_migration_agent.rules.r002_call_rename import R002CallRename
 from langgraph_migration_agent.rules.r003_prompt_rename import R003PromptRename
-
+from langgraph_migration_agent.rules.pre_model_hook_migration import (
+    PreModelHookMigration,
+)
 
 class MigrationEngine:
 
@@ -27,11 +29,16 @@ class MigrationEngine:
         r003 = R003PromptRename(imported_names)
         module = module.visit(r003)
 
+        # Execute R004 to inspect pre_model_hook registrations.
+        # Must run before R002 renames the function call.
+        r004 = PreModelHookMigration(imported_names)
+        module.visit(r004)
+
         # Execute R002 to rename function calls.
         r002 = R002CallRename(imported_names)
         module = module.visit(r002)
 
-        diagnostics = r001.diagnostics + r002.diagnostics + r003.diagnostics
+        diagnostics = r001.diagnostics + r002.diagnostics + r003.diagnostics + r004.diagnostics
 
         return MigrationResult(
             code=module.code,
