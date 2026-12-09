@@ -74,6 +74,122 @@ def test_helper_dependent_hook_context_includes_local_helper():
     assert context.source_sha256
 
 
+def test_helper_dependent_hook_is_transformed_with_helper_preserved():
+    source = _source('''\
+        from langgraph.prebuilt import create_react_agent
+        from langgraph.types import RemoveMessage
+        from langgraph.graph import REMOVE_ALL_MESSAGES
+
+        def trim_history(messages):
+            return messages[-5:]
+
+        def trim_messages(state):
+            return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *trim_history(state["messages"])]}
+
+        agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
+    ''')
+    module = cst.parse_module(source)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+
+    finding, candidate = analyze_pre_model_hook(module, imports.imported_names)
+
+    assert finding.analysis.outcome is AnalysisOutcome.MIGRATION_REQUIRED
+    assert "def trim_history(messages):" in candidate.code
+    assert "def trim_messages(state, runtime):" in candidate.code
+    assert "middleware=[trim_messages]" in candidate.code
+
+
+def test_imported_hook_alias_is_inconclusive_and_left_unchanged():
+    source = _source('''\
+        from langgraph.prebuilt import create_react_agent
+        from hooks import trim_messages as trim
+
+        agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim)
+    ''')
+    module = cst.parse_module(source)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+
+    finding, candidate = analyze_pre_model_hook(module, imports.imported_names)
+
+    assert finding.analysis.outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
+    assert "pre_model_hook=trim" in candidate.code
+    assert "@before_model" not in candidate.code
+
+
+def test_aliased_agent_constructor_import_keeps_hook_registration_unchanged():
+    source = _source('''\
+        from langgraph.prebuilt import create_react_agent as make_agent
+        from langgraph.types import RemoveMessage
+        from langgraph.graph import REMOVE_ALL_MESSAGES
+
+        def trim_messages(state):
+            return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *state["messages"][-5:]]}
+
+        agent = make_agent(model=model, tools=tools, pre_model_hook=trim_messages)
+    ''')
+    module = cst.parse_module(source)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+
+    finding, candidate = analyze_pre_model_hook(module, imports.imported_names)
+
+    assert imports.has_unsupported_target_import
+    assert finding.analysis.outcome is AnalysisOutcome.NO_MIGRATION_REQUIRED
+    assert candidate.code == source
+
+
+def test_multiple_pre_model_hook_registrations_are_inconclusive():
+    source = _source('''\
+        from langgraph.prebuilt import create_react_agent
+        from langgraph.types import RemoveMessage
+        from langgraph.graph import REMOVE_ALL_MESSAGES
+
+        def trim_messages(state):
+            return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *state["messages"][-5:]]}
+
+        agent_a = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
+        agent_b = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
+    ''')
+    module = cst.parse_module(source)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+
+    finding, candidate = analyze_pre_model_hook(module, imports.imported_names)
+
+    assert finding.analysis.outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
+    assert any("Multiple pre_model_hook registrations" in item for item in finding.analysis.diagnostics)
+    assert candidate.code == source
+
+
+def test_existing_literal_middleware_is_preserved_when_hook_is_appended():
+    source = _source('''\
+        from langgraph.prebuilt import create_react_agent
+        from langgraph.types import RemoveMessage
+        from langgraph.graph import REMOVE_ALL_MESSAGES
+
+        def trim_messages(state):
+            return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *state["messages"][-5:]]}
+
+        agent = create_react_agent(
+            model=model,
+            tools=tools,
+            middleware=[audit_middleware],
+            pre_model_hook=trim_messages,
+        )
+    ''')
+    module = cst.parse_module(source)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+
+    finding, candidate = analyze_pre_model_hook(module, imports.imported_names)
+
+    assert finding.analysis.outcome is AnalysisOutcome.MIGRATION_REQUIRED
+    assert "middleware=[audit_middleware, trim_messages]" in candidate.code
+    assert "pre_model_hook=" not in candidate.code
+
+
 def test_llm_input_messages_is_unsupported_and_not_transformed():
     source = _source('''\
         from langgraph.prebuilt import create_react_agent
