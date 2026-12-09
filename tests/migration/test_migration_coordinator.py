@@ -3,6 +3,8 @@ from textwrap import dedent
 from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
 from langgraph_migration_agent.migration.file_processor import FileProcessor
+from langgraph_migration_agent.migration.migration_engine import MigrationEngine
+from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 from langgraph_migration_agent.migration.migration_coordinator import MigrationCoordinator
 from langgraph_migration_agent.migration.migration_run_result import MigrationRunResult
 from langgraph_migration_agent.migration.output_manager import OutputManager
@@ -397,3 +399,45 @@ def test_coordinator_persists_migration_report(tmp_path):
     assert data["approved_files"] == ["agent.py"]
     assert data["rejected_files"] == []
     assert data["approved_count"] == 1
+
+def test_r004_candidate_flows_through_validation_diff_and_review(tmp_path):
+    input_path = tmp_path / "source"
+    input_path.mkdir()
+    original = dedent("""\
+        from langgraph.prebuilt import create_react_agent
+        from langgraph.types import RemoveMessage
+        from langgraph.graph import REMOVE_ALL_MESSAGES
+
+        def trim_messages(state):
+            return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *state["messages"][-5:]]}
+
+        agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
+    """)
+    source_file = input_path / "agent.py"
+    source_file.write_text(original, encoding="utf-8")
+    diffs = []
+
+    class CapturingReviewer:
+        def review_file(self, file_path, diff):
+            diffs.append(diff)
+            return FileReviewDecision(file_path=file_path, approved=True)
+
+    candidate_path = tmp_path / "candidate"
+    approved_path = tmp_path / "approved"
+    coordinator = MigrationCoordinator(
+        directory_scanner=DirectoryScanner(),
+        output_manager=OutputManager(),
+        file_processor=FileProcessor(MigrationEngine(), SyntaxValidator()),
+        diff_generator=DiffGenerator(),
+        human_reviewer=CapturingReviewer(),
+        approved_output_manager=ApprovedOutputManager(),
+        migration_reporter=MigrationReporter(),
+    )
+
+    result = coordinator.migrate(input_path, candidate_path, approved_path)
+
+    assert result.approved_files == [Path("agent.py")]
+    assert source_file.read_text(encoding="utf-8") == original
+    assert "@before_model" in (candidate_path / "agent.py").read_text(encoding="utf-8")
+    assert "@before_model" in (approved_path / "agent.py").read_text(encoding="utf-8")
+    assert len(diffs) == 1 and "pre_model_hook" in diffs[0] and "@before_model" in diffs[0]

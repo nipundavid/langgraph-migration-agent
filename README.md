@@ -107,6 +107,22 @@ A file can be present in candidate output but absent from approved output if it 
 
 **Use the approved output as the reviewed deliverable.** Do not treat approval as proof of behavioural equivalence: the current validator checks Python syntax, not application runtime behaviour.
 
+## Validate the migrated output against LangChain and LangGraph
+
+For a second check against the target framework packages, keep `validate-langgraph.sh` at the root of the migrated project directory. For the current approved sample on this machine, run:
+
+```bash
+cd /Users/nipundavid/workspace/projects/migration-test/approved-after-cert
+chmod +x validate-langgraph.sh
+./validate-langgraph.sh .
+```
+
+The script creates or reuses a `.venv` inside that migrated project directory. It installs the versions pinned in the script by default (`langchain==1.5.3` and `langgraph==1.3.0`), checks their dependency consistency with `pip check`, and verifies imports used by the migration, including `create_agent`, `before_model`, `RemoveMessage`, and `REMOVE_ALL_MESSAGES`. It then parses every project Python file and checks its LangChain/LangGraph imports against the installed packages. This makes stale or unavailable framework imports visible before you try to run the application.
+
+Set `LANGCHAIN_VERSION` and `LANGGRAPH_VERSION` to test another supported pair. `PYTHON_BIN` and `VENV_DIR` can also be set when your Python executable or virtual-environment location differs from the defaults.
+
+This is an environment, syntax, and framework-import check. It does not import or build each application module, call a model, or prove behavioural equivalence. The migrated files may still depend on project-specific `model`, `tools`, credentials, or runtime configuration; validate those with a separate test harness using a stub model before making any live-provider call. Keep this check separate from the Migration Agent's own test suite: it validates the generated application against target dependencies, while `uv run pytest` validates the migration tool.
+
 ## Architecture at a glance
 
 The implementation is intentionally layered:
@@ -285,6 +301,7 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 
 - [Official LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1) — upstream reference used to inventory and validate migration-rule candidates.
 - [ADR-001: Phase 1 architecture and migration decision](docs/adr/ADR-001-deterministic-migration-rules.md) — Phase 1 architecture, deterministic migration decisions, execution workflow, and operational boundaries.
+- [ADR-002: LLM-assisted contextual migration](docs/adr/ADR-002-llm-assisted-contextual-migration.md) — accepted target architecture and Phase 2 implementation boundaries.
 - [Project roadmap](ROADMAP.md) — phase objectives, core deliverables, deferred rule-expansion milestones, and exit criteria.
 - [Unaccounted edge cases](UNACCOUNTED_EDGE_CASES.md) — known deferred cases and follow-up test ideas.
 
@@ -298,3 +315,24 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 - Phase 1 does not include LLM-assisted migration, agent orchestration, resumable workflows, sandboxing, policy enforcement, or enterprise deployment controls.
 
 See ADR-001 and the roadmap before extending the migration scope.
+
+
+## Target migration architecture and status
+
+The released Phase 1 workflow remains as documented above. The following terms describe the agreed architecture direction; they are not a claim that the Phase 2 workflow is implemented. See [ADR-002](docs/adr/ADR-002-llm-assisted-contextual-migration.md) for the full lifecycle and workflow diagrams.
+
+- **Logical migration unit:** M001 groups the deterministic `create_react_agent` migration and coordinates R001 import, R003 keyword, and R002 call CST operations. The dependency order is R001 → R003 → R002, based on analysis of the original source.
+- **Analysis outcome:** MIGRATION_REQUIRED, NO_MIGRATION_REQUIRED, UNSUPPORTED, or ANALYSIS_INCONCLUSIVE.
+- **Execution strategy:** DIRECT or LLM_ASSISTED is selected separately from analysis outcome. Scenario-specific evidence determines whether a migration is eligible and safe to propose.
+- **Shared completion path:** Both strategies use independent validation, candidate diff and diagnostics, and mandatory human review before approved output.
+- **S1 / R004 first slice:** The engine classifies `pre_model_hook` cases and applies fixed LibCST edits only for a narrow explicit message-overwrite pattern. Bounded context and strict proposal/source/evidence/policy validation are implemented. An OpenAI provider adapter is wired through validated settings; retries remain disabled. Model output cannot supply source text or arbitrary edits.
+- **Harness:** A future standalone project for migration evaluation/testing, outside this repository and not part of the Migration Agent runtime.
+
+ADR-002 records the accepted architecture direction and the implementation boundary for the current R004 slice. The full Phase 2 LLM workflow remains in progress.
+
+
+### Optional R004 LLM-assisted proposals
+
+The default execution strategy remains deterministic (`DIRECT`). Set `migration.strategy: LLM_ASSISTED` in `migration-agent.yml` to request the bounded LLM proposal path for supported `pre_model_hook` findings. Configure `llm.provider`, `llm.model`, `llm.base_url`, and `llm.timeout_seconds` there; nested proposal, retry, review, and validation settings are reserved for compatible future configuration. The only provider currently supported is `openai`. Put its credential in `OPENAI_API_KEY` in the environment or a local `.env` file (copy `.env.template` to get started). The settings loader applies process environment overrides over `.env`, then YAML, then defaults. Supported overrides are `LANGGRAPH_MIGRATION_STRATEGY`, `LANGGRAPH_MIGRATION_LLM_PROVIDER`, `LANGGRAPH_MIGRATION_LLM_MODEL`, `LANGGRAPH_MIGRATION_LLM_BASE_URL`, and `LANGGRAPH_MIGRATION_LLM_TIMEOUT_SECONDS`.
+
+Only bounded hook context is sent. The response must satisfy the R004 schema, cite all supplied evidence, and report confidence of at least 0.8. The provider cannot supply source patches: validated proposals authorize only the existing fixed LibCST transformation. Missing provider configuration or rejected/failed proposals leave the R004 hook unchanged and report an inconclusive analysis; deterministic R001–R003 operations still run. Every candidate continues through syntax validation, diff generation, and human review.

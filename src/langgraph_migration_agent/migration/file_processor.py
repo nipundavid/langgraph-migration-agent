@@ -25,7 +25,7 @@ class FileProcessor:
         source_code = input_file.read_text(encoding="utf-8")
 
         # Pass the source code to MigrationEngine for transformation.
-        migration_result = self.migration_engine.migrate(source_code)
+        migration_result = self.migration_engine.migrate(source_code, target_file=input_file.name)
 
         # Validate the migrated Python source code.
         is_valid, error = self.syntax_validator.validate(

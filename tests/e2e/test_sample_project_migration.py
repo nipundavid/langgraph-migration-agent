@@ -58,9 +58,10 @@ def test_sample_project_migration_end_to_end(tmp_path):
         approved_output_path=approved_path,
     )
 
-    # Assert: all four Python files were processed.
+    # Assert: all five Python files were processed.
     expected_files = {
         Path("agent.py"),
+        Path("pre_model_hook_agent.py"),
         Path("tools.py"),
         Path("workflow.py"),
         Path("nested/another_agent.py"),
@@ -114,8 +115,8 @@ def test_sample_project_migration_end_to_end(tmp_path):
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
 
-    assert report["total_files"] == 4
-    assert report["processed_count"] == 4
+    assert report["total_files"] == 5
+    assert report["processed_count"] == 5
     assert report["failed_count"] == 0
-    assert report["approved_count"] == 4
+    assert report["approved_count"] == 5
     assert report["rejected_count"] == 0

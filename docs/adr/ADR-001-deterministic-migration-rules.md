@@ -371,7 +371,9 @@ This section records the architecture implemented for the deterministic Phase 1 
 | **R003PromptRename** | Renames prompt= to system_prompt= on supported create_react_agent calls only when the value is a simple string literal. |
 | **R002CallRename** | Renames supported create_react_agent(...) calls to create_agent(...). |
 | **SyntaxValidator** | Uses Python ast.parse() to verify that transformed source is syntactically valid before it is written. |
-| **MigrationResult** | Carries transformed source code and diagnostics for one file. |
+| **AnalysisOutcome / AnalysisResult** | Classifies per-file M001 analysis as migration required, no migration required, unsupported, or inconclusive, with diagnostics and the logical unit ID where applicable. `ANALYSIS_INCONCLUSIVE` is defined but not currently emitted. |
+| **ExecutionStrategy** | Separately identifies `DIRECT` or the future `LLM_ASSISTED` strategy. Only `DIRECT` is selected by the current engine. |
+| **MigrationResult** | Carries candidate source, diagnostics, the analysis result, and an optional selected execution strategy for one file. |
 | **MigrationRunResult** | Carries successfully processed relative paths, manual-review diagnostics, per-file errors, and human-review decisions for the run. |
 | **DiffGenerator** | Generates a unified diff between each original source file and its candidate migrated file for review. |
 | **HumanReviewer** | Collects an approve/reject decision for each successfully processed file. |
@@ -449,7 +451,7 @@ The engine uses the following order:
 3. Apply R001 — migrate the import.
 4. Apply R003 — rename eligible prompt= keyword arguments while calls still use the original create_react_agent name.
 5. Apply R002 — rename function calls to create_agent.
-6. Collect diagnostics from the rule transformers and return MigrationResult.
+6. Collect diagnostics from the rule transformers and return MigrationResult with the M001 analysis and `DIRECT` strategy. If no supported migration import is present, return the original code with `NO_MIGRATION_REQUIRED`; unsupported alias or wildcard imports return unchanged code with `UNSUPPORTED`.
 
 **The order R001 → R003 → R002 is intentional.** R003 identifies calls by the original imported function name. R002 changes that call name, so R003 must run first. Import analysis also occurs before transformations so the rules share the original import evidence.
 
@@ -489,7 +491,7 @@ sequenceDiagram
     ME->>R2: visit(Module, imported_names)
     R2-->>ME: Module with eligible calls renamed
     ME->>ME: Collect R001, R002, R003 diagnostics
-    ME-->>FP: MigrationResult(code, diagnostics)
+    ME-->>FP: MigrationResult(code, diagnostics, analysis, strategy)
 ~~~
 
 ### 10.7 End-to-end migration sequence diagram
@@ -519,7 +521,7 @@ sequenceDiagram
         FP->>FS: read_text(input_file)
         FS-->>FP: source_code
         FP->>ME: migrate(source_code)
-        ME-->>FP: MigrationResult(code, diagnostics)
+        ME-->>FP: MigrationResult(code, diagnostics, analysis, strategy)
         FP->>SV: validate(migrated_code)
 
         alt Syntax is valid
