@@ -36,7 +36,7 @@ flowchart TD
 
 Only `MIGRATION_REQUIRED` reaches transformation. `DIRECT` and `LLM_ASSISTED` are execution strategies, not outcomes. All successful candidate transformations converge on independent validation, review artifacts, and a human decision before approved output. A validation pass is not approval, and approval does not prove behavioral equivalence.
 
-**Implementation status:** `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` are implemented contracts carried on each `MigrationResult`. The engine currently classifies the implemented M001 scope as `MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, or `UNSUPPORTED`; `ANALYSIS_INCONCLUSIVE` is available for future analyzers but is not currently emitted. Eligible files use `DIRECT`. `LLM_ASSISTED` is an enum value for the accepted future design only; no router or LLM execution path exists. The coordinator remains repository-level orchestration and the engine remains the deterministic per-file executor.
+**Implementation status:** `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` are carried on each `MigrationResult`. The engine supports `DIRECT` and opt-in `LLM_ASSISTED` execution for supported R004 findings. The latter constructs bounded context, invokes a configured provider, enforces the strict proposal schema plus evidence and confidence thresholds, then applies the same fixed LibCST transform. Provider or proposal failures leave the hook unchanged and mark R004 inconclusive; R001–R003 continue deterministically. The coordinator remains repository-level orchestration and the engine remains the per-file executor.
 
 ## DIRECT strategy: composite logical migration M001
 
@@ -76,9 +76,7 @@ flowchart TD
     C --> P[Request versioned structured proposal]
     P --> X[Validate schema, source identity, anchors, and evidence]
     X --> Y[Validate policy and allowlisted operations]
-    Y -->|Correctable; retry budget remains| K[Bounded correction using diagnostics]
-    K --> P
-    Y -->|Invalid or retries exhausted| F[Record failure or uncertainty diagnostic]
+    Y -->|Invalid, unavailable, or insufficient| F[Record uncertainty diagnostic]
     Y -->|Valid| T[Controlled LibCST transformer]
     T --> V[Shared independent validation]
     V --> D[Generate candidate, diff, and diagnostics]
@@ -90,11 +88,11 @@ flowchart TD
     F --> Z
 ```
 
-Proposal/schema validation and policy validation are distinct gates. Checks include schema/version, target and source identity, scenario and operation allowlists, evidence/anchor correspondence, preconditions, and policy constraints. Retries are bounded, observable, and limited to correctable failures grounded in diagnostics and the same validated context. Unsupported constructs, stale source/context, policy violations, and other non-retryable failures do not trigger correction attempts. Every generated candidate goes through the same independent validation and human-review lifecycle as DIRECT output.
+Proposal validation checks schema/version, target and source identity, scenario and operation allowlists, evidence correspondence, and policy constraints. Bounded retry/correction remains a separate milestone. Unsupported constructs, stale source/context, provider failures, and invalid or insufficient proposals fail closed. Every generated candidate goes through the same independent syntax validation and human-review lifecycle as DIRECT output.
 
-**Implementation status (Issue #4 first slice):** R004 now emits a separate `AnalysisResult` with `NO_MIGRATION_REQUIRED`, `MIGRATION_REQUIRED`, `UNSUPPORTED`, or `ANALYSIS_INCONCLUSIVE`. Direct transformation is limited to one resolved, undecorated hook with exactly one required state parameter, a messages return containing `RemoveMessage(id=REMOVE_ALL_MESSAGES)`, and either no `middleware` argument or a literal middleware list. It adds `@before_model`, a `runtime` parameter, and middleware registration through fixed LibCST edits. `llm_input_messages`, ambiguous registrations, unresolved hooks, and reducer shapes without explicit removal do not receive an R004 edit.
+**Implementation status (Issue #4):** R004 now emits a separate `AnalysisResult` with `NO_MIGRATION_REQUIRED`, `MIGRATION_REQUIRED`, `UNSUPPORTED`, or `ANALYSIS_INCONCLUSIVE`. Direct transformation is limited to one resolved, undecorated hook with exactly one required state parameter, a messages return containing `RemoveMessage(id=REMOVE_ALL_MESSAGES)`, and either no `middleware` argument or a literal middleware list. It adds `@before_model`, a `runtime` parameter, and middleware registration through fixed LibCST edits. `llm_input_messages`, ambiguous registrations, unresolved hooks, and reducer shapes without explicit removal do not receive an R004 edit.
 
-`PreModelHookContextBuilder` collects the hook, local helper functions, imports, agent call, evidence identifiers, and SHA-256 source identity. `ProposalPolicy` validates a strict versioned JSON shape, target/source identity, evidence references, and a fixed operation allowlist; application routes only those operation identifiers through the same controlled LibCST transformation. No model provider, LLM invocation, retry loop, or proposal router is implemented yet. The normal `FileProcessor` syntax validation and coordinator candidate diff/review path receive the transformed candidate and diagnostics. This is a tested first slice, not completion of the full ADR-002 LLM workflow.
+`PreModelHookContextBuilder` collects the hook, local helper functions, imports, agent call, evidence identifiers, and SHA-256 source identity. `ProposalPolicy` validates a strict versioned JSON shape, target/source identity, exact evidence, minimum confidence, bounded response size, and a fixed operation allowlist; application routes only those operation identifiers through the same controlled LibCST transformation. The opt-in provider route is configured by environment and provider failures leave the R004 hook unchanged with an inconclusive result. The normal `FileProcessor` syntax validation and coordinator candidate diff/review path receive successful candidates and diagnostics. Bounded retry/correction, full provenance persistence, and broader hook semantics remain separate work.
 
 ## Human review and outputs for both strategies
 

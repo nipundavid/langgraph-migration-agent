@@ -341,7 +341,7 @@ Harness is a distinct, future standalone project for migration evaluation/testin
 
 ### 10.9 Implementation status
 
-The R004 first slice now implements scenario analysis outcomes, bounded context construction, strict structured proposal/source/evidence/policy validation, and a fixed-operation LibCST transformer. The deterministic engine applies only the narrow statically supported shape and carries R004 findings alongside the existing M001 result. The candidate still flows through syntax validation, candidate output, diff, and human review. LLM invocation, strategy routing, bounded retries, full provenance persistence, and broader hook semantics remain unimplemented. ADR-001's completed Phase 1 facts remain historical and unchanged. Mandatory human review and shared validation remain requirements for both execution paths.
+R004 implements scenario analysis outcomes, bounded context construction, a configured provider abstraction, opt-in strategy routing, strict structured proposal/source/evidence/confidence/policy validation, and a fixed-operation LibCST transformer. The default deterministic engine remains available. Provider failures, invalid proposals, and insufficient confidence or evidence mark R004 inconclusive and leave its hook unchanged while the independent R001–R003 migrations continue. Successful candidates flow through syntax validation, candidate output, diff, and human review. Bounded retry/correction, full provenance persistence, and broader hook semantics remain unimplemented. ADR-001's completed Phase 1 facts remain historical and unchanged. Mandatory human review and shared validation remain requirements for both execution paths.
 
 ### 10.10 Revision history
 

@@ -309,7 +309,14 @@ The released Phase 1 workflow remains as documented above. The following terms d
 - **Analysis outcome:** MIGRATION_REQUIRED, NO_MIGRATION_REQUIRED, UNSUPPORTED, or ANALYSIS_INCONCLUSIVE.
 - **Execution strategy:** DIRECT or LLM_ASSISTED is selected separately from analysis outcome. Scenario-specific evidence determines whether a migration is eligible and safe to propose.
 - **Shared completion path:** Both strategies use independent validation, candidate diff and diagnostics, and mandatory human review before approved output.
-- **S1 / R004 first slice:** The engine classifies `pre_model_hook` cases and applies fixed LibCST edits only for a narrow explicit message-overwrite pattern. Bounded context and strict proposal/source/evidence/policy validation are implemented, but no LLM provider, router, or retry loop is wired yet. Model output cannot supply source text or arbitrary edits.
+- **S1 / R004 first slice:** The engine classifies `pre_model_hook` cases and applies fixed LibCST edits only for a narrow explicit message-overwrite pattern. Bounded context and strict proposal/source/evidence/policy validation are implemented. An OpenAI provider adapter is wired through validated settings; retries remain disabled. Model output cannot supply source text or arbitrary edits.
 - **Harness:** A future standalone project for migration evaluation/testing, outside this repository and not part of the Migration Agent runtime.
 
 ADR-002 records the accepted architecture direction and the implementation boundary for the current R004 slice. The full Phase 2 LLM workflow remains in progress.
+
+
+### Optional R004 LLM-assisted proposals
+
+The default execution strategy remains deterministic (`DIRECT`). Set `migration.strategy: LLM_ASSISTED` in `migration-agent.yml` to request the bounded LLM proposal path for supported `pre_model_hook` findings. Configure `llm.provider`, `llm.model`, `llm.base_url`, and `llm.timeout_seconds` there; nested proposal, retry, review, and validation settings are reserved for compatible future configuration. The only provider currently supported is `openai`. Put its credential in `OPENAI_API_KEY` in the environment or a local `.env` file (copy `.env.template` to get started). The settings loader applies process environment overrides over `.env`, then YAML, then defaults. Supported overrides are `LANGGRAPH_MIGRATION_STRATEGY`, `LANGGRAPH_MIGRATION_LLM_PROVIDER`, `LANGGRAPH_MIGRATION_LLM_MODEL`, `LANGGRAPH_MIGRATION_LLM_BASE_URL`, and `LANGGRAPH_MIGRATION_LLM_TIMEOUT_SECONDS`.
+
+Only bounded hook context is sent. The response must satisfy the R004 schema, cite all supplied evidence, and report confidence of at least 0.8. The provider cannot supply source patches: validated proposals authorize only the existing fixed LibCST transformation. Missing provider configuration or rejected/failed proposals leave the R004 hook unchanged and report an inconclusive analysis; deterministic R001–R003 operations still run. Every candidate continues through syntax validation, diff generation, and human review.

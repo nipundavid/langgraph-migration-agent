@@ -1,0 +1,135 @@
+import json
+from textwrap import dedent
+
+import pytest
+
+from langgraph_migration_agent.migration.contextual_proposals import (
+    PreModelHookContextBuilder, ProposalPolicy,
+)
+from langgraph_migration_agent.migration.migration_contracts import (
+    AnalysisOutcome, ExecutionStrategy,
+)
+from langgraph_migration_agent.config import LLMSettings, Settings, load_settings
+from langgraph_migration_agent.migration.migration_engine import MigrationEngine
+from langgraph_migration_agent.migration.llm_provider import OpenAICompatibleConfig, OpenAICompatibleProposalProvider
+from langgraph_migration_agent.analysis.import_analyzer import ImportAnalyzer
+from langgraph_migration_agent.rules.pre_model_hook_migration import analyze_pre_model_hook
+import libcst as cst
+
+
+SOURCE = dedent("""\
+    from langgraph.prebuilt import create_react_agent
+    from langgraph.types import RemoveMessage
+    from langgraph.graph import REMOVE_ALL_MESSAGES
+
+    def trim_messages(state):
+        return {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *state["messages"][-5:]]}
+
+    agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
+""")
+
+
+class MockProvider:
+    provider_id = "mock:test-model"
+
+    def __init__(self, response):
+        self.response = response
+        self.calls = 0
+
+    def propose(self, *, instructions, context):
+        self.calls += 1
+        assert "Do not return source code" in instructions
+        assert set(context) == {
+            "migration_unit_id", "scenario_id", "target_file", "source_sha256",
+            "evidence_ids", "relevant_imports", "hook_source", "helper_sources", "agent_call_source",
+        }
+        return self.response
+
+
+def proposal_for(source=SOURCE):
+    module = cst.parse_module(source)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+    finding, _ = analyze_pre_model_hook(module, imports.imported_names)
+    context = PreModelHookContextBuilder().build(source, "agent.py", finding)
+    payload = {
+        "schema_version": "1.0", "migration_unit_id": "R004",
+        "scenario_id": context.scenario_id, "target_file": context.target_file,
+        "source_sha256": context.source_sha256, "evidence_ids": list(context.evidence_ids),
+        "operations": [{"operation": op, "hook_name": finding.hook_name} for op in ProposalPolicy.ALLOWED_OPERATIONS],
+        "rationale": "The hook explicitly clears and replaces message state.",
+        "assumptions": [], "risk_flags": ["Review behavior against deployed LangGraph versions."],
+        "confidence": 0.94,
+    }
+    return json.dumps(payload)
+
+
+def test_llm_proposal_is_validated_then_fixed_transform_runs():
+    provider = MockProvider(proposal_for())
+    result = MigrationEngine(provider, ExecutionStrategy.LLM_ASSISTED).migrate(SOURCE, "agent.py")
+
+    assert provider.calls == 1
+    assert result.strategy is ExecutionStrategy.LLM_ASSISTED
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.MIGRATION_REQUIRED
+    assert "@before_model" in result.code
+    assert "from langchain.agents import create_agent" in result.code
+    assert "pre_model_hook=" not in result.code
+
+
+def test_invalid_proposal_fails_closed_for_hook_but_keeps_deterministic_rules():
+    provider = MockProvider('{"arbitrary_source_patch": "danger"}')
+    result = MigrationEngine(provider, ExecutionStrategy.LLM_ASSISTED).migrate(SOURCE, "agent.py")
+
+    assert "pre_model_hook=trim_messages" in result.code
+    assert "@before_model" not in result.code
+    assert "from langchain.agents import create_agent" in result.code
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
+    assert any("rejected" in message for message in result.diagnostics)
+
+
+def test_missing_provider_fails_closed_with_diagnostic():
+    settings = Settings(strategy=ExecutionStrategy.LLM_ASSISTED, llm=LLMSettings())
+    result = MigrationEngine(strategy=ExecutionStrategy.LLM_ASSISTED, settings=settings).migrate(SOURCE)
+
+    assert "pre_model_hook=trim_messages" in result.code
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
+    assert any("no provider configured" in message for message in result.diagnostics)
+
+
+def test_provider_failure_fails_closed():
+    class BrokenProvider(MockProvider):
+        def propose(self, *, instructions, context):
+            raise RuntimeError("private provider detail")
+    result = MigrationEngine(BrokenProvider(""), ExecutionStrategy.LLM_ASSISTED).migrate(SOURCE)
+    assert "pre_model_hook=trim_messages" in result.code
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
+    assert "private provider detail" not in " ".join(result.diagnostics)
+
+
+def test_low_confidence_and_incomplete_evidence_are_rejected():
+    payload = json.loads(proposal_for())
+    module = cst.parse_module(SOURCE)
+    imports = ImportAnalyzer()
+    module.visit(imports)
+    finding, _ = analyze_pre_model_hook(module, imports.imported_names)
+    from langgraph_migration_agent.migration.contextual_proposals import PreModelHookContextBuilder
+    context = PreModelHookContextBuilder().build(SOURCE, "agent.py", finding)
+    payload["confidence"] = 0.79
+    with pytest.raises(ValueError, match="confidence"):
+        from langgraph_migration_agent.migration.contextual_proposals import apply_validated_pre_model_hook_proposal
+        apply_validated_pre_model_hook_proposal(SOURCE, json.dumps(payload), context, finding)
+    payload["confidence"] = 0.95
+    payload["evidence_ids"] = payload["evidence_ids"][:1]
+    with pytest.raises(ValueError, match="all and only evidence"):
+        apply_validated_pre_model_hook_proposal(SOURCE, json.dumps(payload), context, finding)
+
+
+def test_provider_configuration_is_environment_driven(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-secret")
+    monkeypatch.setenv("LANGGRAPH_MIGRATION_LLM_MODEL", "test-model")
+    settings = load_settings()
+    config = OpenAICompatibleConfig.from_settings(settings.llm)
+    assert config is not None
+    assert config.model == "test-model"
+    assert config.api_key == "test-secret"

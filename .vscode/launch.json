@@ -6,7 +6,44 @@
       "type": "debugpy",
       "request": "launch",
       "module": "pytest",
-      "args": ["${file}", "-v"],
+      "args": [
+        "tests/migration/test_pre_model_hook_migration.py",
+        "-v",
+        "-s"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
+      "name": "Python: Debug single pytest",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": [
+        "tests/migration/test_pre_model_hook_migration.py",
+        "-k",
+        "test_transforms_only_explicit_message_overwrite_through_engine",
+        "-v",
+        "-s"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
+      "name": "Python: Debug migration CLI",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "langgraph_migration_agent.cli",
+      "args": [
+        "migrate",
+        "${workspaceFolder}/tests/fixtures/sample_langgraph_project",
+        "--output",
+        "/tmp/langgraph-migration-candidates",
+        "--approved-output",
+        "/tmp/langgraph-migration-approved"
+      ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": false

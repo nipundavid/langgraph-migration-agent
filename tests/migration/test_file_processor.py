@@ -20,8 +20,9 @@ class FakeMigrationEngine:
         self.result = result
         self.received_source = None
 
-    def migrate(self, source_code: str) -> MigrationResult:
+    def migrate(self, source_code: str, target_file: str = "<memory>") -> MigrationResult:
         self.received_source = source_code
+        self.received_target_file = target_file
         return self.result
 
 

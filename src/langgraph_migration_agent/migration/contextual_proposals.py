@@ -115,6 +115,7 @@ class MigrationProposal:
     rationale: str
     assumptions: tuple[str, ...]
     risk_flags: tuple[str, ...]
+    confidence: float
 
 
 class ProposalPolicy:
@@ -135,6 +136,8 @@ class ProposalPolicy:
                 or context.scenario_id != self.SCENARIO_ID
                 or context.evidence_ids != finding.evidence_ids):
             raise ValueError("Proposal context does not match the supported R004 finding")
+        if not isinstance(raw, str) or len(raw.encode("utf-8")) > 32_768:
+            raise ValueError("Proposal exceeds the 32 KiB response limit")
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -142,7 +145,7 @@ class ProposalPolicy:
         required = {
             "schema_version", "migration_unit_id", "scenario_id", "target_file",
             "source_sha256", "evidence_ids", "operations", "rationale",
-            "assumptions", "risk_flags",
+            "assumptions", "risk_flags", "confidence",
         }
         if not isinstance(payload, dict) or set(payload) != required:
             raise ValueError("Proposal fields do not match the R004 schema")
@@ -158,8 +161,8 @@ class ProposalPolicy:
         evidence = payload["evidence_ids"]
         if (not isinstance(evidence, list) or not evidence
                 or any(not isinstance(item, str) for item in evidence)
-                or not set(evidence) <= set(context.evidence_ids)):
-            raise ValueError("Proposal cites evidence that is absent from the bounded context")
+                or evidence != list(context.evidence_ids)):
+            raise ValueError("Proposal must cite all and only evidence in the bounded context")
         raw_operations = payload["operations"]
         expected_operations = [
             {"operation": name, "hook_name": finding.hook_name}
@@ -169,6 +172,10 @@ class ProposalPolicy:
             raise ValueError("Proposal operations violate the R004 allowlist or expected hook mapping")
         if not isinstance(payload["rationale"], str) or not payload["rationale"].strip():
             raise ValueError("Proposal rationale must be a non-empty string")
+        confidence = payload["confidence"]
+        if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+                or not 0.0 <= confidence <= 1.0 or confidence < 0.8):
+            raise ValueError("Proposal confidence must be at least 0.8")
         for key in ("assumptions", "risk_flags"):
             if not isinstance(payload[key], list) or any(not isinstance(x, str) for x in payload[key]):
                 raise ValueError(f"Proposal {key} must be a list of strings")
@@ -178,7 +185,7 @@ class ProposalPolicy:
             source_sha256=context.source_sha256, evidence_ids=tuple(evidence),
             operations=tuple(ProposalOperation(**op) for op in raw_operations),
             rationale=payload["rationale"], assumptions=tuple(payload["assumptions"]),
-            risk_flags=tuple(payload["risk_flags"]),
+            risk_flags=tuple(payload["risk_flags"]), confidence=float(confidence),
         )
 
 

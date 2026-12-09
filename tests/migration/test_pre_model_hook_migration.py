@@ -118,6 +118,7 @@ def _valid_proposal(context):
         "rationale": "The hook explicitly replaces the messages state.",
         "assumptions": [],
         "risk_flags": ["Review behavior in the target dependency versions."],
+        "confidence": 0.95,
     })
 
 

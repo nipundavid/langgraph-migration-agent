@@ -1,0 +1,23 @@
+migration:
+  strategy: LLM_ASSISTED
+
+llm:
+  provider: openai
+  model: gpt-4.1-mini
+  base_url: https://api.openai.com/v1
+  timeout_seconds: 30
+
+  proposal:
+    min_confidence: 0.8
+    require_evidence: true
+
+  retry:
+    enabled: false
+    max_attempts: 2
+
+review:
+  require_human_approval: true
+
+validation:
+  syntax_check: true
+  reject_unvalidated_changes: true
