@@ -2,6 +2,10 @@ from textwrap import dedent
 
 import pytest
 
+from langgraph_migration_agent.migration.migration_contracts import (
+    AnalysisOutcome,
+    ExecutionStrategy,
+)
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 
 
@@ -37,6 +41,9 @@ def test_migration_engine_executes_all_rules(migration_engine):
 
     assert result.code == expected
     assert result.diagnostics == []
+    assert result.analysis.outcome is AnalysisOutcome.MIGRATION_REQUIRED
+    assert result.analysis.migration_unit_id == "M001"
+    assert result.strategy is ExecutionStrategy.DIRECT
 
 
 def test_migration_engine_collects_rule_diagnostics(migration_engine):
@@ -56,6 +63,8 @@ def test_migration_engine_collects_rule_diagnostics(migration_engine):
     # Aliased imports are outside the current migration scope.
     assert "create_react_agent as cra" in result.code
     assert "cra(model=model, tools=tools)" in result.code
+    assert result.analysis.outcome is AnalysisOutcome.UNSUPPORTED
+    assert result.strategy is None
 
 
 def test_migration_engine_preserves_unrelated_code(migration_engine):
@@ -72,6 +81,8 @@ def test_migration_engine_preserves_unrelated_code(migration_engine):
 
     assert result.code == source
     assert result.diagnostics == []
+    assert result.analysis.outcome is AnalysisOutcome.NO_MIGRATION_REQUIRED
+    assert result.strategy is None
 
 
 def test_migration_engine_handles_empty_source(migration_engine):
@@ -313,3 +324,27 @@ def test_migration_engine_reports_each_unsupported_pre_model_hook(
     assert len(r004_diagnostics) == 2
     assert "pre_model_hook=trim_messages" in result.code
     assert "pre_model_hook=trim_messages_alt" in result.code
+
+def test_analysis_outcomes_and_execution_strategies_are_separate():
+    """All target analysis outcomes exist independently from execution strategy."""
+    from langgraph_migration_agent.migration.migration_contracts import AnalysisResult
+
+    assert {item.value for item in AnalysisOutcome} == {
+        "MIGRATION_REQUIRED",
+        "NO_MIGRATION_REQUIRED",
+        "UNSUPPORTED",
+        "ANALYSIS_INCONCLUSIVE",
+    }
+    assert {item.value for item in ExecutionStrategy} == {"DIRECT", "LLM_ASSISTED"}
+    inconclusive = AnalysisResult(AnalysisOutcome.ANALYSIS_INCONCLUSIVE)
+    assert inconclusive.outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
+
+
+def test_wildcard_import_is_unsupported_and_left_unchanged(migration_engine):
+    source = "from langgraph.prebuilt import *\n"
+
+    result = migration_engine.migrate(source)
+
+    assert result.code == source
+    assert result.analysis.outcome is AnalysisOutcome.UNSUPPORTED
+    assert result.strategy is None

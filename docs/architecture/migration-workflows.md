@@ -36,7 +36,7 @@ flowchart TD
 
 Only `MIGRATION_REQUIRED` reaches transformation. `DIRECT` and `LLM_ASSISTED` are execution strategies, not outcomes. All successful candidate transformations converge on independent validation, review artifacts, and a human decision before approved output. A validation pass is not approval, and approval does not prove behavioral equivalence.
 
-**Implementation status:** The repository currently has the Phase 1 file-processing pipeline, LibCST transformations, syntax validation, diff generation, per-file interactive review, approved-output copying, diagnostics, and reporting. The four named shared outcomes and explicit strategy router are target architecture from ADR-002 and are not yet represented as a unified implemented workflow.
+**Implementation status:** `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` are implemented contracts carried on each `MigrationResult`. The engine currently classifies the implemented M001 scope as `MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, or `UNSUPPORTED`; `ANALYSIS_INCONCLUSIVE` is available for future analyzers but is not currently emitted. Eligible files use `DIRECT`. `LLM_ASSISTED` is an enum value for the accepted future design only; no router or LLM execution path exists. The coordinator remains repository-level orchestration and the engine remains the deterministic per-file executor.
 
 ## DIRECT strategy: composite logical migration M001
 
@@ -59,7 +59,7 @@ flowchart TD
 
 The order is **R001 → R003 → R002**. R003 runs while the call still has its original name; R002 runs afterward. R001 migrates the supported import, R003 renames `prompt=` to `system_prompt=` for supported string-literal values, and R002 renames eligible calls. Unsupported or ineligible operations leave source unchanged and provide diagnostics where appropriate. See ADR-001 for supported patterns and limits.
 
-**Implementation status:** These three focused transformations exist in `MigrationEngine` and currently execute in the documented order after import analysis. M001 as a composite logical-unit abstraction and shared analysis record are design concepts; no dedicated M001 type or outcome router is implemented. The present engine also performs the S1 pre-model-hook diagnostic inspection before R002, as noted below.
+**Implementation status:** These three focused transformations execute in the documented order after import analysis. `MigrationResult.analysis` identifies the composite migration as `M001` when supported imports require migration; the existing sequence is the logical unit, so there is no additional `MigrationUnit` class. The engine also performs the S1 pre-model-hook diagnostic inspection before R002. This inspection is diagnostic only and does not make S1 an implemented migration.
 
 ## LLM_ASSISTED strategy: S1 `pre_model_hook` to `@before_model`
 

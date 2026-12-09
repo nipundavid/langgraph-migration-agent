@@ -208,10 +208,10 @@ Every analyzed logical migration resolves to one shared analysis outcome:
 - **UNSUPPORTED** — a migration candidate is recognized, but its construct or semantics are outside the supported contract.
 - **ANALYSIS_INCONCLUSIVE** — available evidence cannot determine applicability or a safe transformation.
 
-These are analysis outcomes, not execution statuses. Keep the execution strategy as a separate choice:
+These are analysis outcomes, not execution statuses. The shared `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` contracts are now implemented in the migration package and attached to `MigrationResult`. The current engine emits `MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, and `UNSUPPORTED` for the implemented M001 import scope; `ANALYSIS_INCONCLUSIVE` is defined but not yet emitted. Strategy remains a separate choice:
 
 - **DIRECT** — use the deterministic transformer for a supported, unambiguous migration such as M001.
-- **LLM_ASSISTED** — request a bounded proposal for a contextual scenario such as S1.
+- **LLM_ASSISTED** — request a bounded proposal for a contextual scenario such as S1. This remains a target strategy; no router or LLM execution is implemented.
 
 Only MIGRATION_REQUIRED proceeds to transformation. Strategy selection does not change the analysis outcome. UNSUPPORTED and ANALYSIS_INCONCLUSIVE produce actionable diagnostics and reviewable evidence without an automatic rewrite; NO_MIGRATION_REQUIRED completes without transformation. A policy may route a migration-required scenario to LLM_ASSISTED, but the model cannot override analysis eligibility or policy.
 
@@ -225,7 +225,7 @@ LLM-assisted work is proposal-first. A versioned proposal schema must include, a
 - a finite list of typed proposed operations and their arguments;
 - rationale, assumptions, and uncertainty/diagnostics.
 
-The model receives only bounded, scenario-specific context. Before application, the system validates schema shape and version, target path and source identity, scenario and operation allowlists, anchor/evidence correspondence, preconditions, and policy constraints. Schema-valid output is not automatically policy-valid.
+The model receives only bounded, scenario-specific context. Before application, the system validates schema shape and version, target path and source identity, scenario and operation allowlists, anchor/evidence correspondence, preconditions, and policy constraints. Schema-valid output is not automatically policy-valid. **Implementation status:** `MigrationProposal` is deliberately deferred until an LLM-assisted scenario is implemented; defining its schema now would create an unused contract.
 
 The application layer translates only allowlisted operations into controlled LibCST transformations. It must not execute model output or apply arbitrary model-authored source text as a patch. The transformed candidate then enters the same independent validation, diff/diagnostic, and mandatory human-review lifecycle as DIRECT output. Model claims do not count as validation evidence.
 

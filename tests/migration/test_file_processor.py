@@ -5,6 +5,11 @@ from textwrap import dedent
 import pytest
 
 from langgraph_migration_agent.migration.file_processor import FileProcessor
+from langgraph_migration_agent.migration.migration_contracts import (
+    AnalysisOutcome,
+    AnalysisResult,
+    ExecutionStrategy,
+)
 from langgraph_migration_agent.migration.migration_result import MigrationResult
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 
@@ -18,6 +23,20 @@ class FakeMigrationEngine:
     def migrate(self, source_code: str) -> MigrationResult:
         self.received_source = source_code
         return self.result
+
+
+def file_result(code, diagnostics, outcome=AnalysisOutcome.NO_MIGRATION_REQUIRED):
+    strategy = (
+        ExecutionStrategy.DIRECT
+        if outcome is AnalysisOutcome.MIGRATION_REQUIRED
+        else None
+    )
+    return MigrationResult(
+        code=code,
+        diagnostics=diagnostics,
+        analysis=AnalysisResult(outcome),
+        strategy=strategy,
+    )
 
 
 def create_file_processor(engine):
@@ -50,7 +69,11 @@ def test_file_processor_migrates_file(tmp_path: Path):
     input_file.write_text(source_code, encoding="utf-8")
 
     engine = FakeMigrationEngine(
-        MigrationResult(code=migrated_code, diagnostics=[])
+        file_result(
+            code=migrated_code,
+            diagnostics=[],
+            outcome=AnalysisOutcome.MIGRATION_REQUIRED,
+        )
     )
     processor = create_file_processor(engine)
 
@@ -70,7 +93,7 @@ def test_file_processor_creates_nested_output_directories(tmp_path: Path):
     input_file.write_text("print('hello')\n", encoding="utf-8")
 
     engine = FakeMigrationEngine(
-        MigrationResult(code="print('hello')\n", diagnostics=[])
+        file_result(code="print('hello')\n", diagnostics=[])
     )
     processor = create_file_processor(engine)
 
@@ -93,7 +116,7 @@ def test_file_processor_returns_migration_diagnostics(tmp_path: Path):
     ]
 
     engine = FakeMigrationEngine(
-        MigrationResult(
+        file_result(
             code="print('hello')\n",
             diagnostics=expected_diagnostics,
         )
@@ -115,7 +138,7 @@ def test_file_processor_does_not_modify_source_file(tmp_path: Path):
     input_file.write_text(source_code, encoding="utf-8")
 
     engine = FakeMigrationEngine(
-        MigrationResult(
+        file_result(
             code="print('migrated source')\n",
             diagnostics=[],
         )
@@ -136,7 +159,7 @@ def test_file_processor_rejects_invalid_migrated_code(tmp_path: Path):
     input_file.write_text("print('hello')\n", encoding="utf-8")
 
     engine = FakeMigrationEngine(
-        MigrationResult(
+        file_result(
             code=dedent("""\
                 def hello(
                     print("invalid")
@@ -159,7 +182,7 @@ def test_file_processor_does_not_write_invalid_migrated_code(tmp_path: Path):
     input_file.write_text("print('hello')\n", encoding="utf-8")
 
     engine = FakeMigrationEngine(
-        MigrationResult(
+        file_result(
             code="def broken(\n",
             diagnostics=[],
         )
