@@ -1,6 +1,6 @@
 # ADR-002: LLM-Assisted Contextual Migration for Phase 2
 
-**Status:** Accepted — architecture decision; implementation pending
+**Status:** Accepted — architecture decision; initial R004 analysis and guarded transformation implemented
 **Date:** 8 December 2026  
 **Decision:** Introduce an LLM-assisted migration proposal workflow for contextual LangGraph v1 migrations while retaining the deterministic Phase 1 engine as the foundation.
 
@@ -225,7 +225,7 @@ LLM-assisted work is proposal-first. A versioned proposal schema must include, a
 - a finite list of typed proposed operations and their arguments;
 - rationale, assumptions, and uncertainty/diagnostics.
 
-The model receives only bounded, scenario-specific context. Before application, the system validates schema shape and version, target path and source identity, scenario and operation allowlists, anchor/evidence correspondence, preconditions, and policy constraints. Schema-valid output is not automatically policy-valid. **Implementation status:** `MigrationProposal` is deliberately deferred until an LLM-assisted scenario is implemented; defining its schema now would create an unused contract.
+The model receives only bounded, scenario-specific context. Before application, the system validates schema shape and version, target path and source identity, scenario and operation allowlists, anchor/evidence correspondence, preconditions, and policy constraints. Schema-valid output is not automatically policy-valid. **Implementation status:** R004 now has a versioned structured proposal data contract, bounded source context, strict source/evidence/policy validation, and an allowlisted operation translator to fixed LibCST edits. No LLM provider or proposal router is implemented.
 
 The application layer translates only allowlisted operations into controlled LibCST transformations. It must not execute model output or apply arbitrary model-authored source text as a patch. The transformed candidate then enters the same independent validation, diff/diagnostic, and mandatory human-review lifecycle as DIRECT output. Model claims do not count as validation evidence.
 
@@ -341,7 +341,7 @@ Harness is a distinct, future standalone project for migration evaluation/testin
 
 ### 10.9 Implementation status
 
-The architecture above is accepted as the design direction. Implementation remains phase-gated and must be tracked separately. ADR-001's completed Phase 1 facts remain historical and unchanged. The new shared outcomes, strategy routing, M001 abstraction, S1 proposal controls, and target workflows must not be described as implemented until their code and verification exist. Mandatory human review and shared validation remain requirements for both execution paths.
+The R004 first slice now implements scenario analysis outcomes, bounded context construction, strict structured proposal/source/evidence/policy validation, and a fixed-operation LibCST transformer. The deterministic engine applies only the narrow statically supported shape and carries R004 findings alongside the existing M001 result. The candidate still flows through syntax validation, candidate output, diff, and human review. LLM invocation, strategy routing, bounded retries, full provenance persistence, and broader hook semantics remain unimplemented. ADR-001's completed Phase 1 facts remain historical and unchanged. Mandatory human review and shared validation remain requirements for both execution paths.
 
 ### 10.10 Revision history
 

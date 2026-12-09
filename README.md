@@ -309,7 +309,7 @@ The released Phase 1 workflow remains as documented above. The following terms d
 - **Analysis outcome:** MIGRATION_REQUIRED, NO_MIGRATION_REQUIRED, UNSUPPORTED, or ANALYSIS_INCONCLUSIVE.
 - **Execution strategy:** DIRECT or LLM_ASSISTED is selected separately from analysis outcome. Scenario-specific evidence determines whether a migration is eligible and safe to propose.
 - **Shared completion path:** Both strategies use independent validation, candidate diff and diagnostics, and mandatory human review before approved output.
-- **LLM-assisted S1:** The proposed `pre_model_hook` → `@before_model` workflow uses bounded context, a versioned structured proposal, context/schema and policy validation, allowlisted CST operations, and bounded correction where appropriate. Model output is never applied as arbitrary source text.
+- **S1 / R004 first slice:** The engine classifies `pre_model_hook` cases and applies fixed LibCST edits only for a narrow explicit message-overwrite pattern. Bounded context and strict proposal/source/evidence/policy validation are implemented, but no LLM provider, router, or retry loop is wired yet. Model output cannot supply source text or arbitrary edits.
 - **Harness:** A future standalone project for migration evaluation/testing, outside this repository and not part of the Migration Agent runtime.
 
-ADR-002 records this accepted architecture direction. Its Phase 2 capabilities remain pending implementation and verification.
+ADR-002 records the accepted architecture direction and the implementation boundary for the current R004 slice. The full Phase 2 LLM workflow remains in progress.

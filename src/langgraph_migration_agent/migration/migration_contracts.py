@@ -20,7 +20,7 @@ class ExecutionStrategy(str, Enum):
 
 @dataclass(frozen=True)
 class AnalysisResult:
-    """Per-file analysis decision and diagnostics for the implemented M001 scope."""
+    """Analysis decision and diagnostics for one logical migration scenario."""
 
     outcome: AnalysisOutcome
     diagnostics: list[str] = field(default_factory=list)

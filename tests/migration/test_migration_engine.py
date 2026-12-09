@@ -117,7 +117,8 @@ def test_migration_engine_does_not_migrate_unsupported_pre_model_hook(
 
     assert "pre_model_hook=trim_messages" in result.code
     assert '"llm_input_messages"' in result.code
-    assert result.diagnostics == []
+    assert any("R004" in diagnostic for diagnostic in result.diagnostics)
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.UNSUPPORTED
 
 def test_migration_engine_reports_unsupported_pre_model_hook(
     migration_engine,
@@ -175,8 +176,10 @@ def test_migration_engine_accepts_explicit_message_overwrite(
 
     result = migration_engine.migrate(source)
 
-    assert "pre_model_hook=trim_messages" in result.code
-    assert not any("R004" in diagnostic for diagnostic in result.diagnostics)
+    assert "pre_model_hook=" not in result.code
+    assert "@before_model" in result.code
+    assert "middleware=[trim_messages]" in result.code
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.MIGRATION_REQUIRED
 
 def test_migration_engine_reports_lambda_pre_model_hook(
     migration_engine,
@@ -321,7 +324,8 @@ def test_migration_engine_reports_each_unsupported_pre_model_hook(
         if "R004" in diagnostic
     ]
 
-    assert len(r004_diagnostics) == 2
+    assert len(r004_diagnostics) == 1
+    assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
     assert "pre_model_hook=trim_messages" in result.code
     assert "pre_model_hook=trim_messages_alt" in result.code
 

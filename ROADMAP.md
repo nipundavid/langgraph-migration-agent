@@ -213,7 +213,7 @@ The order is intentional: complete the core engineering objectives of a phase be
 
 ## Immediate next milestone
 
-Begin Phase 2 core work. First define the migration scenarios that cannot be safely resolved by the current deterministic rules, then establish the contextual analysis, structured proposal, validation, retry, and human-review contracts.
+Continue Phase 2 core work from the Issue #4 R004 first slice: integrate a configured LLM proposal route and bounded retry policy, persist proposal/validation/review provenance, and expand the supported hook contract only when semantics are documented and tested. Keep unsupported or inconclusive cases diagnostic-only.
 
 Do not begin the three Phase 2 rule additions until the Phase 2 core scope and exit criteria are complete.
 

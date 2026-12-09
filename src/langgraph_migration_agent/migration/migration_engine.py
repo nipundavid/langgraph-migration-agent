@@ -11,12 +11,13 @@ from langgraph_migration_agent.rules.r001_import_migration import R001ImportMigr
 from langgraph_migration_agent.rules.r002_call_rename import R002CallRename
 from langgraph_migration_agent.rules.r003_prompt_rename import R003PromptRename
 from langgraph_migration_agent.rules.pre_model_hook_migration import (
-    PreModelHookMigration,
+    PreModelHookFinding,
+    analyze_pre_model_hook,
 )
 
 
 class MigrationEngine:
-    """Analyze a file and execute the implemented deterministic M001 sequence."""
+    """Analyze a file and execute deterministic migrations with explicit evidence."""
 
     def migrate(self, source_code: str) -> MigrationResult:
         module = cst.parse_module(source_code)
@@ -43,8 +44,6 @@ class MigrationEngine:
             )
 
         if analysis.outcome is not AnalysisOutcome.MIGRATION_REQUIRED:
-            # Run R001 only to preserve its actionable per-rule diagnostic; discard
-            # any candidate so unsupported imports and unrelated files stay intact.
             r001 = R001ImportMigration()
             module.visit(r001)
             diagnostics = analysis.diagnostics + r001.diagnostics
@@ -54,20 +53,24 @@ class MigrationEngine:
                 analysis=analysis,
             )
 
-        imported_names = analyzer.imported_names
+        # Analyze R004 on original syntax and retain its independent outcome. Only
+        # MIGRATION_REQUIRED produces the narrowly allowlisted LibCST edits.
+        r004_finding, module = analyze_pre_model_hook(module, analyzer.imported_names)
         r001 = R001ImportMigration()
         module = module.visit(r001)
-        r003 = R003PromptRename(imported_names)
+        r003 = R003PromptRename(analyzer.imported_names)
         module = module.visit(r003)
-        r004 = PreModelHookMigration(imported_names)
-        module.visit(r004)
-        r002 = R002CallRename(imported_names)
+        r002 = R002CallRename(analyzer.imported_names)
         module = module.visit(r002)
 
-        diagnostics = r001.diagnostics + r002.diagnostics + r003.diagnostics + r004.diagnostics
+        diagnostics = (
+            r001.diagnostics + r002.diagnostics + r003.diagnostics
+            + r004_finding.analysis.diagnostics
+        )
         return MigrationResult(
             code=module.code,
             diagnostics=diagnostics,
             analysis=analysis,
             strategy=ExecutionStrategy.DIRECT,
+            scenario_analyses={"R004": r004_finding.analysis},
         )
