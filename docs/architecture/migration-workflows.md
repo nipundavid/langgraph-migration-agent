@@ -102,6 +102,88 @@ Both execution strategies present the candidate and unified diff, diagnostics, o
 
 **Current implementation:** `MigrationCoordinator` reviews each successfully processed file using a unified diff and interactive approval/rejection, copies approved files to a separate output directory, and writes a report. The present review loop operates per file and does not yet persist the full ADR-002 analysis/proposal provenance model. This documents the current DIRECT path and the required shared destination for future LLM-assisted candidates.
 
+```mermaid
+
+sequenceDiagram
+    actor User
+    participant CLI
+    participant Coordinator as MigrationCoordinator
+    participant Scanner as DirectoryScanner
+    participant Processor as FileProcessor
+    participant Engine as MigrationEngine
+    participant Analyzer as ImportAnalyzer
+    participant R004 as PreModelHookMigration
+    participant CST as LibCST Transformer
+    participant Validator as SyntaxValidator
+    participant Diff as DiffGenerator
+    participant Reviewer as HumanReviewer
+    participant Approved as ApprovedOutputManager
+    participant Reporter as MigrationReporter
+
+    User->>CLI: langgraph-migrate migrate <input>
+    CLI->>Coordinator: migrate(input_path, output_path)
+
+    Coordinator->>Scanner: scan(input_path)
+    Scanner-->>Coordinator: Python file paths
+
+    loop For each Python file
+        Coordinator->>Processor: process(input_file, candidate_file)
+        Processor->>Engine: migrate(source_code)
+
+        Engine->>Analyzer: analyze imports
+        Analyzer-->>Engine: Import analysis result
+
+        alt Migration required
+            Engine->>R004: analyze_pre_model_hook(module, imports)
+            R004->>R004: Classify hook and check supported shape
+
+            alt R004 migration required
+                R004->>CST: Apply controlled transform
+                Note over CST: Add @before_model and runtime import<br/>Replace pre_model_hook with middleware
+                CST-->>R004: Transformed module
+                R004-->>Engine: Migration result + diagnostics
+            else Unsupported or inconclusive
+                R004-->>Engine: Original module + diagnostics
+            end
+
+            Engine->>Engine: Apply R001, R003, and R002
+        else No migration required or unsupported imports
+            Engine->>Engine: Preserve original source + diagnostics
+        end
+
+        Engine-->>Processor: MigrationResult
+
+        Processor->>Validator: validate(candidate_code)
+        Validator-->>Processor: Validation result
+
+        alt Syntax valid
+            Processor->>Processor: Write candidate file
+            Processor-->>Coordinator: Processing result
+        else Syntax invalid
+            Processor-->>Coordinator: Processing failure
+        end
+    end
+
+    loop For each successfully processed file
+        Coordinator->>Diff: generate(original, candidate)
+        Diff-->>Coordinator: Unified diff
+
+        Coordinator->>Reviewer: review_file(path, diff)
+        Reviewer-->>Coordinator: Approved or rejected
+    end
+
+    Coordinator->>Approved: create(candidate_dir, approved_dir, decisions)
+    Approved-->>Coordinator: Approved files copied
+
+    Coordinator->>Reporter: build(run_result)
+    Reporter->>Reporter: Write migration report
+    Reporter-->>Coordinator: Report result
+
+    Coordinator-->>CLI: MigrationRunResult
+    CLI-->>User: Processed / approved / rejected / failed counts
+
+```
+
 ## Harness boundary
 
 Harness remains a future standalone project for migration evaluation and testing. It is outside this repository's implementation scope and is not a package, module, runtime dependency, or deployment component of the Migration Agent.
