@@ -285,6 +285,7 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 
 - [Official LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1) — upstream reference used to inventory and validate migration-rule candidates.
 - [ADR-001: Phase 1 architecture and migration decision](docs/adr/ADR-001-deterministic-migration-rules.md) — Phase 1 architecture, deterministic migration decisions, execution workflow, and operational boundaries.
+- [ADR-002: LLM-assisted contextual migration](docs/adr/ADR-002-llm-assisted-contextual-migration.md) — accepted target architecture and Phase 2 implementation boundaries.
 - [Project roadmap](ROADMAP.md) — phase objectives, core deliverables, deferred rule-expansion milestones, and exit criteria.
 - [Unaccounted edge cases](UNACCOUNTED_EDGE_CASES.md) — known deferred cases and follow-up test ideas.
 
@@ -298,3 +299,17 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 - Phase 1 does not include LLM-assisted migration, agent orchestration, resumable workflows, sandboxing, policy enforcement, or enterprise deployment controls.
 
 See ADR-001 and the roadmap before extending the migration scope.
+
+
+## Target migration architecture and status
+
+The released Phase 1 workflow remains as documented above. The following terms describe the agreed architecture direction; they are not a claim that the Phase 2 workflow is implemented. See [ADR-002](docs/adr/ADR-002-llm-assisted-contextual-migration.md) for the full lifecycle and workflow diagrams.
+
+- **Logical migration unit:** M001 groups the deterministic `create_react_agent` migration and coordinates R001 import, R003 keyword, and R002 call CST operations. The dependency order is R001 → R003 → R002, based on analysis of the original source.
+- **Analysis outcome:** MIGRATION_REQUIRED, NO_MIGRATION_REQUIRED, UNSUPPORTED, or ANALYSIS_INCONCLUSIVE.
+- **Execution strategy:** DIRECT or LLM_ASSISTED is selected separately from analysis outcome. Scenario-specific evidence determines whether a migration is eligible and safe to propose.
+- **Shared completion path:** Both strategies use independent validation, candidate diff and diagnostics, and mandatory human review before approved output.
+- **LLM-assisted S1:** The proposed `pre_model_hook` → `@before_model` workflow uses bounded context, a versioned structured proposal, context/schema and policy validation, allowlisted CST operations, and bounded correction where appropriate. Model output is never applied as arbitrary source text.
+- **Harness:** A future standalone project for migration evaluation/testing, outside this repository and not part of the Migration Agent runtime.
+
+ADR-002 records this accepted architecture direction. Its Phase 2 capabilities remain pending implementation and verification.

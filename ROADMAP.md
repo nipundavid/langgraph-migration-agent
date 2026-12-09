@@ -36,6 +36,22 @@ Rules must not be invented from assumptions or unrelated migration advice. If th
 
 ---
 
+
+
+## Shared migration model — agreed architecture, implementation pending
+
+ADR-002 records the accepted architecture direction. This section clarifies the terms used across phases; it does not change Phase 1's completed implementation record.
+
+- A **logical migration unit** is the auditable migration analyzed and reviewed as a whole. M001 is the composite unit for the existing R001–R003 import/call/keyword transformations.
+- The M001 deterministic operations share evidence from original-source analysis and run R001 → R003 → R002. R003 must see the original call name before R002 renames it; focused operations remain separately traceable.
+- Shared analysis outcomes are MIGRATION_REQUIRED, NO_MIGRATION_REQUIRED, UNSUPPORTED, and ANALYSIS_INCONCLUSIVE.
+- DIRECT and LLM_ASSISTED are execution strategies, not analysis outcomes. Scenario-specific eligibility and evidence inform both analysis and routing.
+- Both paths converge on independent validation, diff/diagnostics, and mandatory human review before approved output.
+- LLM-assisted scenarios require bounded context, a versioned proposal contract, context/schema and policy validation, controlled allowlisted CST transformation, and bounded, observable retry/correction for eligible failures.
+- Harness remains a future standalone project, outside Migration Agent. It is not to be built as part of this project scope.
+
+The workflows and controls above are architecture requirements. Update implementation status only when code and verification support the claim.
+
 ## Phase 1 — Deterministic Migration Engine
 
 **Objective:** Build and release a rules-based migration tool using LibCST, without LLM involvement.
