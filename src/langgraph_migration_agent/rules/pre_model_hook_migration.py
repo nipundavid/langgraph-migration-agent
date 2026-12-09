@@ -37,7 +37,8 @@ class PreModelHookMigration(cst.CSTVisitor):
             if statement.name.value in self.hook_functions:
                 self.duplicate_function_names.add(statement.name.value)
             self.hook_functions[statement.name.value] = statement
-        imported: set[str] = set()
+        has_remove_message = False
+        has_remove_all = False
         for line in node.body:
             if not isinstance(line, cst.SimpleStatementLine):
                 continue
@@ -48,11 +49,17 @@ class PreModelHookMigration(cst.CSTVisitor):
                 for alias in statement.names:
                     if not isinstance(alias, cst.ImportAlias) or alias.asname is not None:
                         continue
-                    if isinstance(alias.name, cst.Name):
-                        imported.add(f"{module_name}:{alias.name.value}")
-        self.has_required_overwrite_imports = {
-            "langgraph.types:RemoveMessage", "langgraph.graph:REMOVE_ALL_MESSAGES"
-        } <= imported
+                    if not isinstance(alias.name, cst.Name):
+                        continue
+                    if alias.name.value == "RemoveMessage" and module_name in {
+                        "langgraph.types", "langchain_core.messages"
+                    }:
+                        has_remove_message = True
+                    if alias.name.value == "REMOVE_ALL_MESSAGES" and module_name in {
+                        "langgraph.graph", "langgraph.graph.message"
+                    }:
+                        has_remove_all = True
+        self.has_required_overwrite_imports = has_remove_message and has_remove_all
 
     def visit_Call(self, node: cst.Call) -> None:
         if not (isinstance(node.func, cst.Name) and node.func.value in self.imported_names):
@@ -281,6 +288,7 @@ def _apply_controlled_transform(
     if hook_function is None:
         return module
     transformed = module.visit(_R004Transformer(hook_function, hook_name, imported_names))
+    transformed = _rewrite_message_imports(transformed)
     has_import = False
     for statement in transformed.body:
         if not isinstance(statement, cst.SimpleStatementLine):
@@ -326,6 +334,60 @@ def _dotted_name(node: cst.BaseExpression | None) -> str:
         prefix = _dotted_name(node.value)
         return f"{prefix}.{node.attr.value}" if prefix else node.attr.value
     return ""
+
+
+def _rewrite_message_imports(module: cst.Module) -> cst.Module:
+    """Move legacy message helper imports to their LangGraph v1 package paths."""
+    rewrites = {
+        ("langgraph.types", "RemoveMessage"): "langchain_core.messages",
+        ("langgraph.graph", "REMOVE_ALL_MESSAGES"): "langgraph.graph.message",
+    }
+    body: list[cst.BaseStatement] = []
+    for statement in module.body:
+        if not isinstance(statement, cst.SimpleStatementLine):
+            body.append(statement)
+            continue
+
+        updated_small: list[cst.BaseSmallStatement] = []
+        additions: list[cst.BaseStatement] = []
+        for small in statement.body:
+            if not isinstance(small, cst.ImportFrom) or not isinstance(small.names, tuple):
+                updated_small.append(small)
+                continue
+            old_module = _dotted_name(small.module)
+            matching = [
+                alias for alias in small.names
+                if isinstance(alias, cst.ImportAlias)
+                and isinstance(alias.name, cst.Name)
+                and (old_module, alias.name.value) in rewrites
+            ]
+            if not matching:
+                updated_small.append(small)
+                continue
+
+            destinations = {rewrites[(old_module, alias.name.value)] for alias in matching}
+            if len(destinations) == 1 and len(matching) == len(small.names):
+                updated_small.append(small.with_changes(module=cst.parse_expression(destinations.pop())))
+                continue
+
+            remaining = tuple(alias for alias in small.names if alias not in matching)
+            if remaining:
+                updated_small.append(small.with_changes(names=remaining))
+            destinations_to_aliases: dict[str, list[cst.ImportAlias]] = {}
+            for alias in matching:
+                destination = rewrites[(old_module, alias.name.value)]
+                destinations_to_aliases.setdefault(destination, []).append(alias)
+            additions.extend(
+                cst.SimpleStatementLine(body=(cst.ImportFrom(
+                    module=cst.parse_expression(destination),
+                    names=tuple(aliases),
+                ),))
+                for destination, aliases in destinations_to_aliases.items()
+            )
+
+        body.append(statement.with_changes(body=tuple(updated_small)))
+        body.extend(additions)
+    return module.with_changes(body=tuple(body))
 
 
 def _is_future_import(statement: cst.BaseStatement) -> bool:

@@ -1,6 +1,7 @@
 """Central application settings loader with YAML, dotenv, and environment precedence."""
 from __future__ import annotations
 
+import logging
 import math
 import os
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ class LLMSettings:
 @dataclass(frozen=True)
 class Settings:
     strategy: ExecutionStrategy = ExecutionStrategy.DIRECT
+    log_level: str = "INFO"
     llm: LLMSettings = field(default_factory=LLMSettings)
     review: dict[str, object] = field(default_factory=lambda: {"require_human_approval": True})
     validation: dict[str, object] = field(default_factory=lambda: {"syntax_check": True, "reject_unvalidated_changes": True})
@@ -61,6 +63,7 @@ def load_settings(
     llm_data = _section(document, "llm")
     review = _section(document, "review")
     validation = _section(document, "validation")
+    logging_data = _section(document, "logging")
     dotenv_path = path.parent / ".env"
     dotenv = dotenv_values(dotenv_path) if dotenv_path.exists() else {}
 
@@ -68,6 +71,9 @@ def load_settings(
         return str(env.get(name) or dotenv.get(name) or (yaml_value if yaml_value is not None else default))
 
     strategy_value = setting("LANGGRAPH_MIGRATION_STRATEGY", migration.get("strategy"), "DIRECT").upper()
+    log_level = setting("LANGGRAPH_MIGRATION_LOG_LEVEL", logging_data.get("level"), "INFO").upper()
+    if log_level not in logging.getLevelNamesMapping():
+        raise ValueError("logging.level must be a standard Python log level")
     try:
         strategy = ExecutionStrategy(strategy_value)
     except ValueError as exc:
@@ -92,6 +98,7 @@ def load_settings(
         raise ValueError("llm.proposal and llm.retry must be mappings")
     return Settings(
         strategy=strategy,
+        log_level=log_level,
         llm=LLMSettings(provider, model, base_url, timeout, api_key, dict(proposal), dict(retry)),
         review=review,
         validation=validation,

@@ -1,5 +1,6 @@
 """Command-line interface for the LangGraph migration agent."""
 
+import logging
 from pathlib import Path
 
 import typer
@@ -28,6 +29,10 @@ app = typer.Typer(
 def build_coordinator() -> MigrationCoordinator:
     """Construct the application dependencies in one place."""
     settings = load_settings()
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level),
+        format="%(levelname)s %(name)s: %(message)s",
+    )
     migration_engine = MigrationEngine(settings=settings)
     syntax_validator = SyntaxValidator()
 

@@ -21,3 +21,6 @@ review:
 validation:
   syntax_check: true
   reject_unvalidated_changes: true
+
+logging:
+  level: DEBUG

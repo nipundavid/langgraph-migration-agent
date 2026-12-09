@@ -43,6 +43,8 @@ def test_transforms_only_explicit_message_overwrite_through_engine():
     assert "middleware=[trim_messages]" in result.code
     assert "pre_model_hook=" not in result.code
     assert "from langchain.agents.middleware import before_model" in result.code
+    assert "from langchain_core.messages import RemoveMessage" in result.code
+    assert "from langgraph.graph.message import REMOVE_ALL_MESSAGES" in result.code
 
 
 def test_helper_dependent_hook_context_includes_local_helper():
@@ -193,6 +195,11 @@ def test_transform_preserves_module_docstring_and_future_import_order():
     assert lines[0] == '"Module documentation."'
     assert lines[1] == "from __future__ import annotations"
     assert lines[2] == "from langchain.agents.middleware import before_model"
+    assert "from langchain_core.messages import RemoveMessage" in lines
+    assert "from langgraph.graph.message import REMOVE_ALL_MESSAGES" in lines
+    assert lines.index("from langchain_core.messages import RemoveMessage") < lines.index(
+        "def trim_messages(state, runtime):"
+    )
 
 
 def test_duplicate_hook_definition_is_inconclusive():

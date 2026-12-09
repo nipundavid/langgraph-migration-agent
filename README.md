@@ -107,6 +107,22 @@ A file can be present in candidate output but absent from approved output if it 
 
 **Use the approved output as the reviewed deliverable.** Do not treat approval as proof of behavioural equivalence: the current validator checks Python syntax, not application runtime behaviour.
 
+## Validate the migrated output against LangChain and LangGraph
+
+For a second check against the target framework packages, keep `validate-langgraph.sh` at the root of the migrated project directory. For the current approved sample on this machine, run:
+
+```bash
+cd /Users/nipundavid/workspace/projects/migration-test/approved-after-cert
+chmod +x validate-langgraph.sh
+./validate-langgraph.sh .
+```
+
+The script creates or reuses a `.venv` inside that migrated project directory. It installs the versions pinned in the script by default (`langchain==1.5.3` and `langgraph==1.3.0`), checks their dependency consistency with `pip check`, and verifies imports used by the migration, including `create_agent`, `before_model`, `RemoveMessage`, and `REMOVE_ALL_MESSAGES`. It then parses every project Python file and checks its LangChain/LangGraph imports against the installed packages. This makes stale or unavailable framework imports visible before you try to run the application.
+
+Set `LANGCHAIN_VERSION` and `LANGGRAPH_VERSION` to test another supported pair. `PYTHON_BIN` and `VENV_DIR` can also be set when your Python executable or virtual-environment location differs from the defaults.
+
+This is an environment, syntax, and framework-import check. It does not import or build each application module, call a model, or prove behavioural equivalence. The migrated files may still depend on project-specific `model`, `tools`, credentials, or runtime configuration; validate those with a separate test harness using a stub model before making any live-provider call. Keep this check separate from the Migration Agent's own test suite: it validates the generated application against target dependencies, while `uv run pytest` validates the migration tool.
+
 ## Architecture at a glance
 
 The implementation is intentionally layered:
