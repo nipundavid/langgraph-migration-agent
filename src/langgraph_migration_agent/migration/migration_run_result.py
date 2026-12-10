@@ -16,3 +16,7 @@ class MigrationRunResult:
     review_decisions: list[FileReviewDecision] = field(default_factory=list)
     approved_files: list[Path] = field(default_factory=list)
     rejected_files: list[Path] = field(default_factory=list)
+    pending_reviews: dict[Path, str] = field(default_factory=dict)
+    run_id: str | None = None
+    status: str = "completed"
+    candidate_path: Path | None = None

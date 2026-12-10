@@ -73,11 +73,27 @@ def migrate(
         raise typer.Exit(code=2)
 
     try:
-        result = build_coordinator().migrate(
+        coordinator = build_coordinator()
+        result = coordinator.migrate(
             input_path=input_path,
             output_path=output_path,
             approved_output_path=approved_output_path,
         )
+        if result.status == "pending_review":
+            decisions = {}
+            for file_path, diff in result.pending_reviews.items():
+                typer.echo(f"\nReviewing: {file_path}")
+                typer.echo(diff or "No changes detected.")
+                while True:
+                    answer = typer.prompt("Approve this file? [y/n]").strip().lower()
+                    if answer in {"y", "yes"}:
+                        decisions[file_path] = True
+                        break
+                    if answer in {"n", "no"}:
+                        decisions[file_path] = False
+                        break
+                    typer.echo("Invalid input. Please enter y or n.")
+            result = coordinator.resume(result.candidate_path, decisions)
     except (RuntimeError, ValueError, OSError) as exc:
         typer.secho(f"Migration failed: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
