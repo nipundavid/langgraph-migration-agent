@@ -95,6 +95,12 @@ Phase 1 does not claim behavioural equivalence or enterprise deployment readines
 
 **Objective:** Introduce controlled LLM assistance for migration scenarios that cannot be safely or practically resolved through deterministic rules alone.
 
+### Current status (Issue #11)
+
+R004 currently supports the narrow `pre_model_hook` → `@before_model` migration slice. The deterministic path and opt-in `LLM_ASSISTED` proposal path are implemented; the LLM supplies a validated proposal contract, while the repository applies fixed allowlisted LibCST edits. Focused tests cover valid and invalid proposals, missing or failing providers, fixture migration, syntax parsing, and integration through validation, diff, review, and reporting.
+
+A three-run R004 smoke execution has been observed with `LLM_ASSISTED` selected: all three runs passed, preserved source Python files, verified reports, approved five files per run, and produced idempotency comparisons for Run 1 → 2 and Run 2 → 3. This is baseline run evidence, not yet the committed automated smoke-test contract. Issue [#11](https://github.com/nipundavid/langgraph-migration-agent/issues/11) remains open; its acceptance criteria for automated three-run coverage, provider invocation/skip provenance, error and rejection assertions, and CI verification are pending. Strategy selection alone does not prove a provider call occurred.
+
 ### Core scope
 
 - Identify migration cases that deterministic rules cannot resolve safely.
@@ -213,10 +219,11 @@ The order is intentional: complete the core engineering objectives of a phase be
 
 ## Immediate next milestone
 
-Continue Phase 2 core work from the implemented Issue #4 R004 first slice. The configured OpenAI proposal route and strict proposal validation are implemented; retries remain disabled and full proposal/validation/review provenance is not yet persisted. Next, add bounded, observable retry/correction for eligible failures and persist provenance in reports. Expand the supported hook contract only when semantics are documented and tested. Keep unsupported or inconclusive cases diagnostic-only. The other three Phase 2 scenarios remain unimplemented.
+Complete Issue #11 by committing the R004 LLM-assisted smoke-test lifecycle as automated, auditable coverage: three runs; source preservation; report integrity; approvals, rejections, errors, and diagnostics; idempotency diffs for both consecutive run pairs; and explicit provider invocation versus skip reason. Run the relevant tests locally and in CI before marking acceptance criteria complete. Keep the observed three-run result recorded as baseline evidence until those criteria are implemented and verified.
 
-Do not begin the three Phase 2 rule additions until the Phase 2 core scope and exit criteria are complete.
+After Issue #11, continue Phase 2 core work: add bounded, observable retry/correction for eligible proposal failures and persist proposal, validation, and review provenance in reports. Expand the supported hook contract only when semantics are documented and tested. The other three Phase 2 scenarios remain unimplemented. Do not begin the three additional Phase 2 rules until the Phase 2 core exit criteria are met.
 
 ## Project change-control note
 
 Repository changes remain under the project owner's control. Documentation and code changes should be prepared for review and applied only with explicit authorization. Do not commit, push, merge, tag, or publish releases without explicit authorization.
+
