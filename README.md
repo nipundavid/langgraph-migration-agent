@@ -71,10 +71,11 @@ This installs project and development dependencies from `pyproject.toml` and `uv
 ## Run a migration
 
 ```bash
-uv run langgraph-migrate migrate /path/to/your/langgraph-project
+uv run langgraph-migrate migrate /path/to/your/langgraph-project \
+  --strategy DIRECT
 ```
 
-The command prompts for approval or rejection of each successfully processed Python file.
+The command prompts for approval or rejection of each successfully processed Python file. `--strategy` accepts `DIRECT` or `LLM_ASSISTED`; if omitted, the configured strategy is used. It overrides the configured strategy for this invocation.
 
 Optional explicit destinations:
 
@@ -97,6 +98,23 @@ If `--approved-output` is omitted, the approved directory is created beside the 
 ```
 
 The output manager protects the input tree from being selected as the candidate output and asks before replacing an existing candidate output directory. Review the prompt carefully before confirming replacement.
+
+The strategy setting does not make every rule use an LLM. R001–R003 are deterministic under both strategies; `LLM_ASSISTED` applies only to eligible R004 findings and requires a configured provider.
+
+## Run a migration smoke test
+
+The `smoke-test` command runs the normal migration and review workflow, then reruns the previous candidate up to the requested run count. It prompts for human approval or rejection on every run, checks each report against its run results, verifies that the input Python files were not changed, compares adjacent candidate outputs, and prints a unified diff for each rerun.
+
+```bash
+uv run langgraph-migrate smoke-test /path/to/your/langgraph-project \
+  --output-root /path/to/new-smoke-test-results \
+  --runs 3 \
+  --strategy LLM_ASSISTED
+```
+
+`--runs` is the total number of migrations, including the initial run. It defaults to 2, the minimum needed to check idempotency; every run prompts for human review. Each rerun uses the previous candidate as input, and its diff compares adjacent runs.
+
+The output root must not already exist and must be separate from the input. If omitted, a unique output directory is created beside the input. The output contains candidate and approved directories plus a `migration_report.json` for each run, an `idempotency.diff` for the first comparison, additional per-rerun diff files when requested, and a `summary.json`. Empty diffs mean no further Python source changes. The command exits unsuccessfully if the original Python sources changed, a report is inconsistent, any run has file errors, or any rerun diff is non-empty.
 
 ## Understand the outputs
 
