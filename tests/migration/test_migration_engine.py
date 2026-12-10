@@ -11,7 +11,7 @@ from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 
 @pytest.fixture
 def migration_engine():
-    return MigrationEngine()
+    return MigrationEngine(strategy=ExecutionStrategy.DIRECT)
 
 
 def test_migration_engine_executes_all_rules(migration_engine):

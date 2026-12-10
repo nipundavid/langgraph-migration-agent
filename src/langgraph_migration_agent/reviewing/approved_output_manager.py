@@ -15,6 +15,21 @@ class ApprovedOutputManager:
         decisions: list[FileReviewDecision],
     ) -> Path:
 
+        candidate_resolved = candidate_path.resolve()
+        approved_resolved = approved_path.resolve()
+        if (candidate_resolved == approved_resolved
+                or candidate_resolved.is_relative_to(approved_resolved)
+                or approved_resolved.is_relative_to(candidate_resolved)):
+            raise ValueError("Approved output must be separate from candidate output.")
+
+        if approved_path.exists():
+            if not approved_path.is_dir():
+                raise ValueError(f"Approved output path {approved_path} is not a directory.")
+            if any(approved_path.iterdir()):
+                raise FileExistsError(
+                    f"Approved output already exists: {approved_path}. Choose a fresh run directory."
+                )
+
         approved_path.mkdir(parents=True, exist_ok=True)
 
         for decision in decisions:

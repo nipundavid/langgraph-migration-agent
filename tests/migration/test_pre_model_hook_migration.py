@@ -8,7 +8,7 @@ from langgraph_migration_agent.migration.contextual_proposals import (
     ProposalPolicy,
     apply_validated_pre_model_hook_proposal,
 )
-from langgraph_migration_agent.migration.migration_contracts import AnalysisOutcome
+from langgraph_migration_agent.migration.migration_contracts import AnalysisOutcome, ExecutionStrategy
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.rules.pre_model_hook_migration import (
     PreModelHookMigration,
@@ -35,7 +35,7 @@ def test_transforms_only_explicit_message_overwrite_through_engine():
         agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
     ''')
 
-    result = MigrationEngine().migrate(source)
+    result = MigrationEngine(strategy=ExecutionStrategy.DIRECT).migrate(source)
 
     assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.MIGRATION_REQUIRED
     assert "@before_model" in result.code
@@ -200,7 +200,7 @@ def test_llm_input_messages_is_unsupported_and_not_transformed():
         agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
     ''')
 
-    result = MigrationEngine().migrate(source)
+    result = MigrationEngine(strategy=ExecutionStrategy.DIRECT).migrate(source)
 
     assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.UNSUPPORTED
     assert "pre_model_hook=trim_messages" in result.code
@@ -304,7 +304,7 @@ def test_transform_preserves_module_docstring_and_future_import_order():
         agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
     ''')
 
-    result = MigrationEngine().migrate(source)
+    result = MigrationEngine(strategy=ExecutionStrategy.DIRECT).migrate(source)
     lines = result.code.splitlines()
 
     assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.MIGRATION_REQUIRED
@@ -330,7 +330,7 @@ def test_duplicate_hook_definition_is_inconclusive():
         agent = create_react_agent(model=model, tools=tools, pre_model_hook=trim_messages)
     ''')
 
-    result = MigrationEngine().migrate(source)
+    result = MigrationEngine(strategy=ExecutionStrategy.DIRECT).migrate(source)
 
     assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.ANALYSIS_INCONCLUSIVE
     assert "pre_model_hook=trim_messages" in result.code

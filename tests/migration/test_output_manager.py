@@ -35,10 +35,7 @@ def test_prepare_creates_custom_output_directory(tmp_path: Path):
     assert output_path.is_dir()
 
 
-def test_prepare_overwrites_existing_output_when_confirmed(
-    tmp_path: Path, monkeypatch
-):
-    """Verify that existing output contents are deleted after confirmation."""
+def test_prepare_rejects_existing_output_without_deleting_it(tmp_path: Path):
 
     input_path = tmp_path / "my-project"
     input_path.mkdir()
@@ -47,18 +44,13 @@ def test_prepare_overwrites_existing_output_when_confirmed(
     output_path.mkdir()
     (output_path / "old_file.py").write_text("old content")
 
-    # Simulate the user confirming the overwrite.
-    monkeypatch.setattr("builtins.input", lambda _: "yes")
-
     output_manager = OutputManager()
-    result = output_manager.prepare(input_path, output_path)
+    with pytest.raises(FileExistsError):
+        output_manager.prepare(input_path, output_path)
+    assert (output_path / "old_file.py").read_text() == "old content"
 
-    assert result.is_dir()
-    assert not (result / "old_file.py").exists()
 
-
-def test_prepare_aborts_when_overwrite_is_rejected(tmp_path: Path, monkeypatch):
-    """Verify that existing output contents remain untouched when rejected."""
+def test_prepare_rejects_existing_output_and_preserves_contents(tmp_path: Path):
 
     input_path = tmp_path / "my-project"
     input_path.mkdir()
@@ -68,12 +60,9 @@ def test_prepare_aborts_when_overwrite_is_rejected(tmp_path: Path, monkeypatch):
     old_file = output_path / "old_file.py"
     old_file.write_text("old content")
 
-    # Simulate the user declining the overwrite.
-    monkeypatch.setattr("builtins.input", lambda _: "no")
-
     output_manager = OutputManager()
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(FileExistsError):
         output_manager.prepare(input_path, output_path)
 
     assert old_file.read_text() == "old content"
@@ -94,7 +83,7 @@ def test_prepare_rejects_output_path_that_is_a_file(tmp_path: Path):
         output_manager.prepare(input_path, output_path)
 
 
-def test_prepare_does_not_modify_input_directory(tmp_path: Path, monkeypatch):
+def test_prepare_does_not_modify_input_directory(tmp_path: Path):
     """Verify that preparing the output directory never deletes source files."""
 
     input_path = tmp_path / "my-project"
@@ -111,10 +100,9 @@ def test_prepare_does_not_modify_input_directory(tmp_path: Path, monkeypatch):
     output_path.mkdir()
     (output_path / "old_file.py").write_text("old content")
 
-    monkeypatch.setattr("builtins.input", lambda _: "yes")
-
     output_manager = OutputManager()
-    output_manager.prepare(input_path, output_path)
+    with pytest.raises(FileExistsError):
+        output_manager.prepare(input_path, output_path)
 
     assert source_file.exists()
     assert "create_react_agent" in source_file.read_text()

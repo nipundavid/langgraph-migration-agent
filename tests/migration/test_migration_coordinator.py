@@ -4,12 +4,14 @@ from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
 from langgraph_migration_agent.migration.file_processor import FileProcessor
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
+from langgraph_migration_agent.migration.migration_contracts import ExecutionStrategy
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 from langgraph_migration_agent.migration.migration_coordinator import MigrationCoordinator
 from langgraph_migration_agent.migration.migration_run_result import MigrationRunResult
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
 from langgraph_migration_agent.reviewing.file_review_decision import FileReviewDecision
+from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
 from langgraph_migration_agent.reporting.migration_reporter import (
     MigrationReporter,
 )
@@ -427,7 +429,7 @@ def test_r004_candidate_flows_through_validation_diff_and_review(tmp_path):
     coordinator = MigrationCoordinator(
         directory_scanner=DirectoryScanner(),
         output_manager=OutputManager(),
-        file_processor=FileProcessor(MigrationEngine(), SyntaxValidator()),
+        file_processor=FileProcessor(MigrationEngine(strategy=ExecutionStrategy.DIRECT), SyntaxValidator()),
         diff_generator=DiffGenerator(),
         human_reviewer=CapturingReviewer(),
         approved_output_manager=ApprovedOutputManager(),
@@ -441,3 +443,62 @@ def test_r004_candidate_flows_through_validation_diff_and_review(tmp_path):
     assert "@before_model" in (candidate_path / "agent.py").read_text(encoding="utf-8")
     assert "@before_model" in (approved_path / "agent.py").read_text(encoding="utf-8")
     assert len(diffs) == 1 and "pre_model_hook" in diffs[0] and "@before_model" in diffs[0]
+
+
+def test_run_state_pauses_resumes_and_allows_decision_change(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("agent.py", "tools.py"):
+        (source / name).write_text(f"old_{name}()\n", encoding="utf-8")
+
+    class Processor:
+        def process(self, input_file, output_file):
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+            output_file.write_text(f"new_{input_file.name}()\n", encoding="utf-8")
+            return []
+
+    coordinator = MigrationCoordinator(
+        DirectoryScanner(), OutputManager(), Processor(), DiffGenerator(),
+        HumanReviewer(), ApprovedOutputManager(), MigrationReporter(),
+    )
+    candidate, approved = tmp_path / "candidate", tmp_path / "approved"
+    paused = coordinator.migrate(source, candidate, approved)
+    assert paused.status == "pending_review"
+    assert set(paused.pending_reviews) == {Path("agent.py"), Path("tools.py")}
+    assert (candidate / "migration_run_state.json").exists()
+    assert not (candidate / "migration_report.json").exists()
+
+    resumed_coordinator = MigrationCoordinator(
+        DirectoryScanner(), OutputManager(), Processor(), DiffGenerator(),
+        HumanReviewer(), ApprovedOutputManager(), MigrationReporter(),
+    )
+    still_paused = resumed_coordinator.resume(candidate, {Path("agent.py"): True})
+    assert still_paused.status == "pending_review"
+    assert set(still_paused.pending_reviews) == {Path("tools.py")}
+
+    completed = resumed_coordinator.resume(candidate, {
+        Path("agent.py"): False,
+        Path("tools.py"): True,
+    })
+    assert completed.status == "completed"
+    assert completed.approved_files == [Path("tools.py")]
+    assert completed.rejected_files == [Path("agent.py")]
+    assert not (approved / "agent.py").exists()
+    assert (approved / "tools.py").exists()
+    assert (candidate / "migration_report.json").exists()
+
+
+def test_clean_reruns_get_distinct_output_directories(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "agent.py").write_text("agent()\n", encoding="utf-8")
+    coordinator = create_coordinator(FakeFileProcessor())
+
+    first = coordinator.migrate(source)
+    second = coordinator.migrate(source)
+
+    assert first.run_id != second.run_id
+    assert first.candidate_path != second.candidate_path
+    assert first.candidate_path.parent == second.candidate_path.parent
+    assert (first.candidate_path / "migration_report.json").exists()
+    assert (second.candidate_path / "migration_report.json").exists()

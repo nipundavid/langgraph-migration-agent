@@ -6,33 +6,14 @@ from langgraph_migration_agent.reviewing.file_review_decision import (
 
 
 class HumanReviewer:
+    """Apply an externally supplied human decision to a review request."""
 
     def review_file(
         self,
         file_path: Path,
         diff: str,
+        approved: bool,
     ) -> FileReviewDecision:
-
-        print(f"\nReviewing: {file_path}")
-
-        if diff:
-            print(diff)
-        else:
-            print("No changes detected.")
-
-        while True:
-            response = input("Approve this file? [y/n]: ").strip().lower()
-
-            if response in ("y", "yes"):
-                return FileReviewDecision(
-                    file_path=file_path,
-                    approved=True,
-                )
-
-            if response in ("n", "no"):
-                return FileReviewDecision(
-                    file_path=file_path,
-                    approved=False,
-                )
-
-            print("Invalid input. Please enter y or n.")
+        if not isinstance(approved, bool):
+            raise TypeError("approved must be a boolean review decision")
+        return FileReviewDecision(file_path=file_path, approved=approved)
