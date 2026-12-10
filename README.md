@@ -2,11 +2,11 @@
 
 A deterministic, review-first migration tool for moving supported pre-1.0 LangGraph Python code to the LangGraph v1 agent API.
 
-**Phase 1 status:** Complete for the explicitly documented R001–R003 migration scope. Phase 1 does not claim behavioural equivalence or enterprise deployment readiness.
+**Current status:** Phase 1 is complete. Phase 2 is in progress: R004 covers a narrow `pre_model_hook` to `@before_model` middleware migration with a deterministic transform and an optional, guarded LLM proposal route. The other Phase 2 scenarios, bounded retries, full provenance reporting, and enterprise deployment controls are not implemented.
 
 ## What it does
 
-The tool scans a Python project, identifies supported legacy agent patterns, applies deterministic LibCST transformations, validates the resulting Python syntax, and presents per-file diffs for human approval.
+The tool scans a Python project, classifies supported legacy agent patterns, applies deterministic LibCST transformations or—when explicitly configured—uses a bounded LLM proposal to authorize a fixed transformation, validates resulting Python syntax, and presents per-file diffs for human approval.
 
 It keeps generated candidates separate from approved deliverables:
 
@@ -18,7 +18,7 @@ The input project is read; migrated files are written to output directories rath
 
 ## Migration guide and rule provenance
 
-The **official LangGraph v1 migration guide** is the authoritative starting point for identifying migration changes:
+The **official LangGraph v1 migration guide** is the authoritative starting point for identifying migration changes. The implementation covers only the rule boundaries listed here; it does not claim general coverage of that guide:
 
 [LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1)
 
@@ -35,7 +35,7 @@ Each candidate rule must be assessed for:
 
 A documented migration change is not automatically a safe codemod. Complex graph restructuring, behavioural changes, and environment updates must not be rewritten as simple syntax substitutions.
 
-## Phase 1 migration rules — released baseline
+## Supported migration scope
 
 | Rule | Transformation | Boundary |
 | --- | --- | --- |
@@ -45,7 +45,13 @@ A documented migration change is not automatically a safe codemod. Complex graph
 
 The engine analyzes imports first, then applies **R001 → R003 → R002**. This order is intentional: R003 identifies the original call name, which R002 subsequently renames.
 
-Unsupported patterns are not guessed at. See [ADR-001](docs/adr/ADR-001-deterministic-migration-rules.md) for the decision, detailed boundaries, and known limitations.
+### R004 — `pre_model_hook` to `@before_model`
+
+R004 is an in-progress Phase 2 slice. It classifies hook findings and transforms only the documented narrow contract: one resolved, undecorated hook, exactly one required state parameter, a return shape that explicitly removes messages with `RemoveMessage(id=REMOVE_ALL_MESSAGES)`, and either no existing `middleware` argument or a literal middleware list. The transform adds `@before_model`, the runtime parameter, and middleware registration using fixed LibCST edits. Unsupported or inconclusive shapes are left unchanged and reported diagnostically.
+
+The default strategy is `DIRECT`. An optional `LLM_ASSISTED` strategy can be configured for supported findings; it sends bounded context to the configured OpenAI provider and requires a strict, evidence-backed proposal before authorizing the same fixed transform. The model does not provide source patches. Provider or proposal failures leave the hook unchanged; R001–R003 still run. See [ADR-002](docs/adr/ADR-002-llm-assisted-contextual-migration.md) and [migration workflow documentation](docs/architecture/migration-workflows.md) for boundaries and limitations.
+
+The `post_model_hook`, callable `prompt`, and human-in-the-loop scenarios in ADR-002 are not implemented. Unsupported patterns are not guessed at.
 
 ## Requirements
 
@@ -109,17 +115,16 @@ A file can be present in candidate output but absent from approved output if it 
 
 ## Validate the migrated output against LangChain and LangGraph
 
-For a second check against the target framework packages, keep `validate-langgraph.sh` at the root of the migrated project directory. For the current approved sample on this machine, run:
+For an optional second check against target framework packages, copy `validate-langgraph.sh` into the migrated project directory and run it against that directory:
 
 ```bash
-cd /Users/nipundavid/workspace/projects/migration-test/approved-after-cert
-chmod +x validate-langgraph.sh
-./validate-langgraph.sh .
+cd /path/to/migrated-project
+/path/to/langgraph-migration-agent/validate-langgraph.sh .
 ```
 
-The script creates or reuses a `.venv` inside that migrated project directory. It installs the versions pinned in the script by default (`langchain==1.5.3` and `langgraph==1.3.0`), checks their dependency consistency with `pip check`, and verifies imports used by the migration, including `create_agent`, `before_model`, `RemoveMessage`, and `REMOVE_ALL_MESSAGES`. It then parses every project Python file and checks its LangChain/LangGraph imports against the installed packages. This makes stale or unavailable framework imports visible before you try to run the application.
+The script creates or reuses a `.venv` inside the target project. By default it installs the versions pinned in the script and checks dependency consistency with `pip check`. It verifies the target APIs used by supported migrations, parses project Python files, and checks their LangChain/LangGraph imports against the installed packages. Set `LANGCHAIN_VERSION` and `LANGGRAPH_VERSION` to select another package pair.
 
-Set `LANGCHAIN_VERSION` and `LANGGRAPH_VERSION` to test another supported pair. `PYTHON_BIN` and `VENV_DIR` can also be set when your Python executable or virtual-environment location differs from the defaults.
+`PYTHON_BIN` and `VENV_DIR` can also be set when your Python executable or virtual-environment location differs from the defaults.
 
 This is an environment, syntax, and framework-import check. It does not import or build each application module, call a model, or prove behavioural equivalence. The migrated files may still depend on project-specific `model`, `tools`, credentials, or runtime configuration; validate those with a separate test harness using a stub model before making any live-provider call. Keep this check separate from the Migration Agent's own test suite: it validates the generated application against target dependencies, while `uv run pytest` validates the migration tool.
 
@@ -230,8 +235,11 @@ langgraph-migration-agent/
 │   ├── test_r002_call_rename.py
 │   └── test_r003_prompt_rename.py
 ├── docs/
+│   ├── architecture/
+│   │   └── migration-workflows.md
 │   └── adr/
-│       └── ADR-001-deterministic-migration-rules.md
+│       ├── ADR-001-deterministic-migration-rules.md
+│       └── ADR-002-llm-assisted-contextual-migration.md
 ├── pyproject.toml
 ├── uv.lock
 ├── ROADMAP.md
@@ -279,7 +287,7 @@ TDD is especially valuable here because it gives each migration rule an executab
 
 The test strategy is layered: rule-level tests validate exact code rewrites; component tests validate scanning, processing, validation, review, and reporting; integration/E2E tests validate the complete migration workflow across a sample project.
 
-The project owner reported all 56 tests passing after CLI integration. A separate real sample-project CLI run processed four Python files, approved all four, and reported zero rejected and zero failed files.
+Historical baseline: the project owner reported all 56 tests passing after CLI integration and a sample-project run processing four Python files. Consult the current test suite and report from each run for current verification results.
 
 ## Code map
 
@@ -312,14 +320,14 @@ The project owner reported all 56 tests passing after CLI integration. A separat
 - Import analysis is not scope-aware; a local parameter or declaration shadowing `create_react_agent` can be incorrectly treated as the imported function by R002/R003. This is documented and deferred.
 - Existing target-import detection, duplicate-import prevention, and import merging are deferred.
 - Syntax validation does not establish runtime or behavioural correctness.
-- Phase 1 does not include LLM-assisted migration, agent orchestration, resumable workflows, sandboxing, policy enforcement, or enterprise deployment controls.
+- Phase 2 currently supports only the R004 `pre_model_hook` slice described above. R004 proposal and validation provenance is not fully persisted in the JSON report; retries, the other Phase 2 scenarios, resumable agent orchestration, sandboxing, policy enforcement, and enterprise deployment controls are not implemented.
 
 See ADR-001 and the roadmap before extending the migration scope.
 
 
 ## Target migration architecture and status
 
-The released Phase 1 workflow remains as documented above. The following terms describe the agreed architecture direction; they are not a claim that the Phase 2 workflow is implemented. See [ADR-002](docs/adr/ADR-002-llm-assisted-contextual-migration.md) for the full lifecycle and workflow diagrams.
+Phase 1 remains the released deterministic baseline. R004 is the implemented first slice of Phase 2; the full Phase 2 scope remains in progress. See [ADR-002](docs/adr/ADR-002-llm-assisted-contextual-migration.md) and [migration workflow documentation](docs/architecture/migration-workflows.md) for current behavior and target lifecycle.
 
 - **Logical migration unit:** M001 groups the deterministic `create_react_agent` migration and coordinates R001 import, R003 keyword, and R002 call CST operations. The dependency order is R001 → R003 → R002, based on analysis of the original source.
 - **Analysis outcome:** MIGRATION_REQUIRED, NO_MIGRATION_REQUIRED, UNSUPPORTED, or ANALYSIS_INCONCLUSIVE.
@@ -328,7 +336,7 @@ The released Phase 1 workflow remains as documented above. The following terms d
 - **S1 / R004 first slice:** The engine classifies `pre_model_hook` cases and applies fixed LibCST edits only for a narrow explicit message-overwrite pattern. Bounded context and strict proposal/source/evidence/policy validation are implemented. An OpenAI provider adapter is wired through validated settings; retries remain disabled. Model output cannot supply source text or arbitrary edits.
 - **Harness:** A future standalone project for migration evaluation/testing, outside this repository and not part of the Migration Agent runtime.
 
-ADR-002 records the accepted architecture direction and the implementation boundary for the current R004 slice. The full Phase 2 LLM workflow remains in progress.
+ADR-002 records the accepted architecture direction and the implementation boundary for the current R004 slice. Only `pre_model_hook` to `@before_model` is currently supported among the Phase 2 scenarios; bounded retries, full proposal/validation/review provenance persistence, and the other scenarios remain future work.
 
 
 ### Optional R004 LLM-assisted proposals

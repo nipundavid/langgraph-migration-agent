@@ -1,6 +1,6 @@
 # Migration Workflows
 
-This document describes the shared migration lifecycle and the two execution strategies defined by [ADR-002](../adr/ADR-002-llm-assisted-contextual-migration.md), alongside the deterministic rules recorded in [ADR-001](../adr/ADR-001-deterministic-migration-rules.md). The lifecycle and LLM-assisted controls are accepted target architecture; they are not claims that these stages are implemented. Current implementation status is identified below.
+This document describes the shared migration lifecycle and the two execution strategies defined by [ADR-002](../adr/ADR-002-llm-assisted-contextual-migration.md), alongside the deterministic rules recorded in [ADR-001](../adr/ADR-001-deterministic-migration-rules.md). The lifecycle is the accepted target architecture. The implementation-status notes identify which parts are currently supported; future controls and scenarios remain design requirements, not product capabilities.
 
 ## Shared lifecycle and analysis outcomes
 
@@ -88,7 +88,7 @@ flowchart TD
     F --> Z
 ```
 
-Proposal validation checks schema/version, target and source identity, scenario and operation allowlists, evidence correspondence, and policy constraints. Bounded retry/correction remains a separate milestone. Unsupported constructs, stale source/context, provider failures, and invalid or insufficient proposals fail closed. Every generated candidate goes through the same independent syntax validation and human-review lifecycle as DIRECT output.
+Proposal validation checks schema/version, target and source identity, scenario and operation allowlists, evidence correspondence, and policy constraints. Bounded retry/correction remains a separate milestone. Unsupported constructs, stale source/context, provider failures, and invalid or insufficient proposals fail closed. Every generated candidate goes through the same independent syntax validation and human-review lifecycle as DIRECT output. The current run report does not yet persist the complete analysis, proposal, validation, and review provenance model described by the target architecture.
 
 **Implementation status (Issue #4):** R004 now emits a separate `AnalysisResult` with `NO_MIGRATION_REQUIRED`, `MIGRATION_REQUIRED`, `UNSUPPORTED`, or `ANALYSIS_INCONCLUSIVE`. Direct transformation is limited to one resolved, undecorated hook with exactly one required state parameter, a messages return containing `RemoveMessage(id=REMOVE_ALL_MESSAGES)`, and either no `middleware` argument or a literal middleware list. It adds `@before_model`, a `runtime` parameter, and middleware registration through fixed LibCST edits. `llm_input_messages`, ambiguous registrations, unresolved hooks, and reducer shapes without explicit removal do not receive an R004 edit.
 
@@ -96,9 +96,9 @@ Proposal validation checks schema/version, target and source identity, scenario 
 
 ## Human review and outputs for both strategies
 
-Both execution strategies present the candidate and unified diff, diagnostics, outcome, and relevant provenance for explicit human review. Approval gates inclusion in approved output; rejection keeps the candidate out of approved output and is recorded. Candidate output and approved output remain distinct. The run record should preserve analysis evidence, strategy, validation findings, diagnostics, and reviewer disposition for traceability.
+The target architecture calls for review of candidate diffs, diagnostics, outcomes, and provenance. Approval gates inclusion in approved output; rejection keeps the candidate out of approved output and is recorded. Candidate output and approved output remain distinct. The run record should preserve analysis evidence, strategy, validation findings, diagnostics, and reviewer disposition for traceability.
 
-**Current implementation:** `MigrationCoordinator` reviews each successfully processed file using a unified diff and interactive approval/rejection, copies approved files to a separate output directory, and writes a report. The present review loop operates per file and does not yet persist the full ADR-002 analysis/proposal provenance model. This documents the current DIRECT path and the required shared destination for future LLM-assisted candidates.
+**Current implementation:** `MigrationCoordinator` reviews each successfully processed file using a unified diff and interactive approval/rejection, copies approved files to a separate output directory, and writes a report. The per-file review path is shared by DIRECT and LLM_ASSISTED candidates. The current JSON report does not yet persist full R004 analysis, proposal, and validation provenance. The R004 LLM route is opt-in and limited to the one supported hook shape described above.
 
 ```mermaid
 

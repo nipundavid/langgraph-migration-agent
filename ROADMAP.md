@@ -213,7 +213,7 @@ The order is intentional: complete the core engineering objectives of a phase be
 
 ## Immediate next milestone
 
-Continue Phase 2 core work from the Issue #4 R004 first slice: integrate a configured LLM proposal route and bounded retry policy, persist proposal/validation/review provenance, and expand the supported hook contract only when semantics are documented and tested. Keep unsupported or inconclusive cases diagnostic-only.
+Continue Phase 2 core work from the implemented Issue #4 R004 first slice. The configured OpenAI proposal route and strict proposal validation are implemented; retries remain disabled and full proposal/validation/review provenance is not yet persisted. Next, add bounded, observable retry/correction for eligible failures and persist provenance in reports. Expand the supported hook contract only when semantics are documented and tested. Keep unsupported or inconclusive cases diagnostic-only. The other three Phase 2 scenarios remain unimplemented.
 
 Do not begin the three Phase 2 rule additions until the Phase 2 core scope and exit criteria are complete.
 

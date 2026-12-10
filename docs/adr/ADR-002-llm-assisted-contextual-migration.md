@@ -1,6 +1,6 @@
 # ADR-002: LLM-Assisted Contextual Migration for Phase 2
 
-**Status:** Accepted — architecture decision; initial R004 analysis and guarded transformation implemented
+**Status:** Accepted — R004 direct transformation and opt-in guarded proposal route implemented; other Phase 2 scenarios and controls remain in progress
 **Date:** 8 December 2026  
 **Decision:** Introduce an LLM-assisted migration proposal workflow for contextual LangGraph v1 migrations while retaining the deterministic Phase 1 engine as the foundation.
 
@@ -183,7 +183,7 @@ Phase 2 is considered ready for implementation completion when:
 
 ## 10. Agreed logical migration and execution model
 
-This section records the agreed target architecture. **It defines design decisions; it does not claim that the Phase 2 workflow or its controls are implemented.** ADR-001 remains the historical source of truth for the released Phase 1 implementation.
+This section records the agreed target architecture and current implementation status. Requirements labeled as target behavior are not claims of implementation. ADR-001 remains the historical source of truth for the released Phase 1 implementation.
 
 ### 10.1 Logical migration units and scenario evidence
 
@@ -208,10 +208,10 @@ Every analyzed logical migration resolves to one shared analysis outcome:
 - **UNSUPPORTED** — a migration candidate is recognized, but its construct or semantics are outside the supported contract.
 - **ANALYSIS_INCONCLUSIVE** — available evidence cannot determine applicability or a safe transformation.
 
-These are analysis outcomes, not execution statuses. The shared `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` contracts are now implemented in the migration package and attached to `MigrationResult`. The current engine emits `MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, and `UNSUPPORTED` for the implemented M001 import scope; `ANALYSIS_INCONCLUSIVE` is defined but not yet emitted. Strategy remains a separate choice:
+These are analysis outcomes, not execution statuses. The shared `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` contracts are now implemented in the migration package and attached to `MigrationResult`. The engine emits outcomes for M001 and R004; R004 can also emit `ANALYSIS_INCONCLUSIVE` when the proposal route is unavailable or rejected. Strategy remains a separate choice:
 
 - **DIRECT** — use the deterministic transformer for a supported, unambiguous migration such as M001.
-- **LLM_ASSISTED** — request a bounded proposal for a contextual scenario such as S1. This remains a target strategy; no router or LLM execution is implemented.
+- **LLM_ASSISTED** — request a bounded proposal for a contextual scenario such as S1. An opt-in R004 route using the configured OpenAI provider is implemented; the strategy remains unavailable for the other scenarios until their analysis and proposal contracts are implemented.
 
 Only MIGRATION_REQUIRED proceeds to transformation. Strategy selection does not change the analysis outcome. UNSUPPORTED and ANALYSIS_INCONCLUSIVE produce actionable diagnostics and reviewable evidence without an automatic rewrite; NO_MIGRATION_REQUIRED completes without transformation. A policy may route a migration-required scenario to LLM_ASSISTED, but the model cannot override analysis eligibility or policy.
 
@@ -225,7 +225,7 @@ LLM-assisted work is proposal-first. A versioned proposal schema must include, a
 - a finite list of typed proposed operations and their arguments;
 - rationale, assumptions, and uncertainty/diagnostics.
 
-The model receives only bounded, scenario-specific context. Before application, the system validates schema shape and version, target path and source identity, scenario and operation allowlists, anchor/evidence correspondence, preconditions, and policy constraints. Schema-valid output is not automatically policy-valid. **Implementation status:** R004 now has a versioned structured proposal data contract, bounded source context, strict source/evidence/policy validation, and an allowlisted operation translator to fixed LibCST edits. No LLM provider or proposal router is implemented.
+The model receives only bounded, scenario-specific context. Before application, the system validates schema shape and version, target path and source identity, scenario and operation allowlists, anchor/evidence correspondence, preconditions, and policy constraints. Schema-valid output is not automatically policy-valid. **Implementation status:** R004 has a versioned structured proposal contract, bounded source context, strict source/evidence/policy validation, an allowlisted operation translator to fixed LibCST edits, and an opt-in OpenAI provider route selected by validated configuration. Provider/proposal failures leave the hook unchanged and produce an inconclusive analysis. The current route does not implement bounded retry/correction or full proposal/validation/review provenance persistence.
 
 The application layer translates only allowlisted operations into controlled LibCST transformations. It must not execute model output or apply arbitrary model-authored source text as a patch. The transformed candidate then enters the same independent validation, diff/diagnostic, and mandatory human-review lifecycle as DIRECT output. Model claims do not count as validation evidence.
 
