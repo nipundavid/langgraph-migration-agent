@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import libcst as cst
 
+from langgraph_migration_agent.analysis.names import dotted_name
 from langgraph_migration_agent.migration.migration_contracts import (
     AnalysisOutcome,
     AnalysisResult,
@@ -45,7 +46,7 @@ class PreModelHookMigration(cst.CSTVisitor):
             for statement in line.body:
                 if not isinstance(statement, cst.ImportFrom) or not isinstance(statement.names, tuple):
                     continue
-                module_name = _dotted_name(statement.module)
+                module_name = dotted_name(statement.module)
                 for alias in statement.names:
                     if not isinstance(alias, cst.ImportAlias) or alias.asname is not None:
                         continue
@@ -294,14 +295,7 @@ def _apply_controlled_transform(
         if not isinstance(statement, cst.SimpleStatementLine):
             continue
         for small in statement.body:
-            if not isinstance(small, cst.ImportFrom) or not isinstance(small.module, cst.Attribute):
-                continue
-            module = small.module
-            if not (isinstance(module.value, cst.Attribute)
-                    and isinstance(module.value.value, cst.Name)
-                    and module.value.value.value == "langchain"
-                    and module.value.attr.value == "agents"
-                    and module.attr.value == "middleware"):
+            if not isinstance(small, cst.ImportFrom) or dotted_name(small.module) != "langchain.agents.middleware":
                 continue
             if isinstance(small.names, tuple) and any(
                 isinstance(alias, cst.ImportAlias) and isinstance(alias.name, cst.Name)
@@ -327,15 +321,6 @@ def _apply_controlled_transform(
 
 
 
-def _dotted_name(node: cst.BaseExpression | None) -> str:
-    if isinstance(node, cst.Name):
-        return node.value
-    if isinstance(node, cst.Attribute):
-        prefix = _dotted_name(node.value)
-        return f"{prefix}.{node.attr.value}" if prefix else node.attr.value
-    return ""
-
-
 def _rewrite_message_imports(module: cst.Module) -> cst.Module:
     """Move legacy message helper imports to their LangGraph v1 package paths."""
     rewrites = {
@@ -354,7 +339,7 @@ def _rewrite_message_imports(module: cst.Module) -> cst.Module:
             if not isinstance(small, cst.ImportFrom) or not isinstance(small.names, tuple):
                 updated_small.append(small)
                 continue
-            old_module = _dotted_name(small.module)
+            old_module = dotted_name(small.module)
             matching = [
                 alias for alias in small.names
                 if isinstance(alias, cst.ImportAlias)

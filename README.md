@@ -88,33 +88,18 @@ uv run langgraph-migrate migrate /path/to/your/langgraph-project \
 If `--output` is omitted, the candidate directory is created beside the input directory using the name:
 
 ```text
-<input-directory-name>_migration_output
+<input-directory-name>_migration_output/<run_id>/
 ```
 
 If `--approved-output` is omitted, the approved directory is created beside the input directory using the name:
 
 ```text
-<input-directory-name>_approved_output
+<input-directory-name>_approved_output/<run_id>/
 ```
 
-The output manager protects the input tree from being selected as the candidate output and asks before replacing an existing candidate output directory. Review the prompt carefully before confirming replacement.
+`<run_id>` is generated for each run, so repeated runs do not collide. Both destinations must be separate from the input. Existing data is never replaced or deleted: the command fails if the candidate path already exists, or if the approved directory exists and is not empty. Choose a fresh directory and run again.
 
 The strategy setting does not make every rule use an LLM. R001–R003 are deterministic under both strategies; `LLM_ASSISTED` applies only to eligible R004 findings and requires a configured provider.
-
-## Run a migration smoke test
-
-The `smoke-test` command runs the normal migration and review workflow, then reruns the previous candidate up to the requested run count. It prompts for human approval or rejection on every run, checks each report against its run results, verifies that the input Python files were not changed, compares adjacent candidate outputs, and prints a unified diff for each rerun.
-
-```bash
-uv run langgraph-migrate smoke-test /path/to/your/langgraph-project \
-  --output-root /path/to/new-smoke-test-results \
-  --runs 3 \
-  --strategy LLM_ASSISTED
-```
-
-`--runs` is the total number of migrations, including the initial run. It defaults to 2, the minimum needed to check idempotency; every run prompts for human review. Each rerun uses the previous candidate as input, and its diff compares adjacent runs.
-
-The output root must not already exist and must be separate from the input. If omitted, a unique output directory is created beside the input. The output contains candidate and approved directories plus a `migration_report.json` for each run, an `idempotency.diff` for the first comparison, additional per-rerun diff files when requested, and a `summary.json`. Empty diffs mean no further Python source changes. The command exits unsuccessfully if the original Python sources changed, a report is inconsistent, any run has file errors, or any rerun diff is non-empty.
 
 ## Understand the outputs
 
@@ -123,8 +108,10 @@ For an input directory named `sample_langgraph_project`, the default layout is:
 ```text
 parent/
 ├── sample_langgraph_project/                       # Original source; not modified in place
-├── sample_langgraph_project_migration_output/      # Candidate output + migration_report.json
-└── sample_langgraph_project_approved_output/       # Explicitly approved files only
+├── sample_langgraph_project_migration_output/
+│   └── <run_id>/                                   # Candidate output + migration_report.json
+└── sample_langgraph_project_approved_output/
+    └── <run_id>/                                   # Explicitly approved files only
 ```
 
 A file can be present in candidate output but absent from approved output if it was rejected. A file with a manual-review diagnostic can still be processed and offered for review if the transformed source passes syntax validation. A failed file is recorded in the report and is not sent for review.
@@ -145,6 +132,80 @@ The script creates or reuses a `.venv` inside the target project. By default it 
 `PYTHON_BIN` and `VENV_DIR` can also be set when your Python executable or virtual-environment location differs from the defaults.
 
 This is an environment, syntax, and framework-import check. It does not import or build each application module, call a model, or prove behavioural equivalence. The migrated files may still depend on project-specific `model`, `tools`, credentials, or runtime configuration; validate those with a separate test harness using a stub model before making any live-provider call. Keep this check separate from the Migration Agent's own test suite: it validates the generated application against target dependencies, while `uv run pytest` validates the migration tool.
+
+## Run a migration smoke test
+
+The `smoke-test` command runs the normal migration and review workflow, then reruns the previous candidate up to the requested run count. It prompts for human approval or rejection on every run, checks each report against its run results, verifies that the input Python files were not changed, compares adjacent candidate outputs, and prints a unified diff for each rerun.
+
+```bash
+uv run langgraph-migrate smoke-test /path/to/your/langgraph-project \
+  --output-root /path/to/new-smoke-test-results \
+  --runs 3 \
+  --strategy LLM_ASSISTED
+```
+
+`--runs` is the total number of migrations, including the initial run. It defaults to 2, the minimum needed to check idempotency; every run prompts for human review. Each rerun uses the previous candidate as input, and its diff compares adjacent runs.
+
+The output root must not already exist and must be separate from the input. If omitted, a unique output directory is created beside the input. It contains `run-<n>-candidates` (with that run's `migration_report.json`) and `run-<n>-approved` directories, a `run-<n>-to-<n+1>.diff` for each pair of adjacent runs, and a `summary.json`. Empty diffs mean no further Python source changes. The command exits unsuccessfully if the original Python sources changed, a report is inconsistent, any run has file errors, or any rerun diff is non-empty.
+
+### What to expect
+
+Each run takes the previous run's candidate output as its input, not the approved output, so a file you reject still reaches the next run:
+
+```text
+your project ──run 1──▶ run-1-candidates ──run 2──▶ run-2-candidates ──run 3──▶ run-3-candidates
+```
+
+- You are asked to approve every processed file on every run. The sample project has 11 files, so three runs means 33 prompts.
+- Run 1 does the migration. Later runs should change nothing and show `No changes detected.`
+- With `LLM_ASSISTED`, the model is normally called only in run 1, once per eligible hook. After that there is no `create_react_agent` left to migrate, so the reruns do not show how consistently the model answers.
+- A model call that fails or is rejected leaves the hook unchanged. It is flagged for manual review, and the test can still pass.
+
+### Reading the console output
+
+Each run ends with its own counts:
+
+| Line | Meaning |
+| --- | --- |
+| `Processed` | Files read and written to the candidate directory |
+| `Approved` / `Rejected` | Your answers |
+| `Failed` | Files that could not be processed. Any failure fails the smoke test |
+| `Manual review required` | Files with a diagnostic, meaning something was left for you to fix. This does **not** fail the smoke test |
+
+The final lines cover all runs together:
+
+| Line | `PASS` means | If `FAIL` |
+| --- | --- | --- |
+| `Source preservation` | No Python file in your project was changed, added or removed | Something wrote to the input tree |
+| `Report verification` | Each `migration_report.json` matches its run's results | See `report_issues` in `summary.json` for the fields that differ |
+| `Idempotency` | No Python differences between adjacent runs, and no failed files | Read the diffs, then each run's `errors` in `summary.json` |
+| `Smoke test status` | All three checks above passed | The command exits with code 1 |
+
+**`PASS` does not mean the migrated code is correct.** It does not import or run your code. Check the files listed under manual review, and review the run 1 diffs carefully.
+
+### Reading the output files
+
+| Path | What it holds |
+| --- | --- |
+| `run-<n>-candidates/` | Everything run `n` produced, plus `migration_report.json` and `migration_run_state.json` |
+| `run-<n>-approved/` | Only the files you approved in run `n` |
+| `run-<n>-to-<n+1>.diff` | Python changes between two adjacent runs. An empty file is the expected result |
+| `summary.json` | Overall `status`, the three checks, and details of each run |
+
+Start with `summary.json`. Then open `run-1-candidates/migration_report.json`:
+
+- `manual_review` lists what still needs your attention, file by file.
+- `errors` lists files that could not be processed.
+- `provider_records` shows whether the model was called for each processed file. If it was, `proposal_status` is `accepted`, `rejected` or `provider_error`. If it was not, `skip_reason` says why:
+
+| `skip_reason` | Meaning |
+| --- | --- |
+| `no_migration_unit` | No supported `create_react_agent` import, which is normal on reruns |
+| `no_hook` | The file has no `pre_model_hook` |
+| `hook_not_eligible` | The hook's shape is unsupported or unclear |
+| `direct_strategy` | The hook was eligible and `DIRECT` migrated it without a model |
+| `provider_not_configured` | `LLM_ASSISTED` was selected without a usable provider |
+| `context_error` | The context for the model could not be built |
 
 ## Architecture at a glance
 
@@ -359,6 +420,6 @@ ADR-002 records the accepted architecture direction and the implementation bound
 
 ### Optional R004 LLM-assisted proposals
 
-The default execution strategy remains deterministic (`DIRECT`). Set `migration.strategy: LLM_ASSISTED` in `migration-agent.yml` to request the bounded LLM proposal path for supported `pre_model_hook` findings. Configure `llm.provider`, `llm.model`, `llm.base_url`, and `llm.timeout_seconds` there; nested proposal, retry, review, and validation settings are reserved for compatible future configuration. The only provider currently supported is `openai`. Put its credential in `OPENAI_API_KEY` in the environment or a local `.env` file (copy `.env.template` to get started). The settings loader applies process environment overrides over `.env`, then YAML, then defaults. Supported overrides are `LANGGRAPH_MIGRATION_STRATEGY`, `LANGGRAPH_MIGRATION_LLM_PROVIDER`, `LANGGRAPH_MIGRATION_LLM_MODEL`, `LANGGRAPH_MIGRATION_LLM_BASE_URL`, and `LANGGRAPH_MIGRATION_LLM_TIMEOUT_SECONDS`.
+The default execution strategy remains deterministic (`DIRECT`). Set `migration.strategy: LLM_ASSISTED` in `migration-agent.yml` to request the bounded LLM proposal path for supported `pre_model_hook` findings. Configure `llm.provider`, `llm.model`, `llm.base_url`, and `llm.timeout_seconds` there; Human review, syntax validation and the 0.8 proposal confidence threshold are fixed in code and not configurable. The only provider currently supported is `openai`. Put its credential in `OPENAI_API_KEY` in the environment or a local `.env` file (copy `.env.template` to get started). The settings loader applies process environment overrides over `.env`, then YAML, then defaults. Supported overrides are `LANGGRAPH_MIGRATION_STRATEGY`, `LANGGRAPH_MIGRATION_LLM_PROVIDER`, `LANGGRAPH_MIGRATION_LLM_MODEL`, `LANGGRAPH_MIGRATION_LLM_BASE_URL`, and `LANGGRAPH_MIGRATION_LLM_TIMEOUT_SECONDS`.
 
 Only bounded hook context is sent. The response must satisfy the R004 schema, cite all supplied evidence, and report confidence of at least 0.8. The provider cannot supply source patches: validated proposals authorize only the existing fixed LibCST transformation. Missing provider configuration or rejected/failed proposals leave the R004 hook unchanged and report an inconclusive analysis; deterministic R001–R003 operations still run. Every candidate continues through syntax validation, diff generation, and human review.

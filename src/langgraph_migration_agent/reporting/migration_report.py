@@ -24,6 +24,19 @@ class MigrationReport:
     # Per file: whether the proposal provider was called, and if not, why.
     provider_records: dict[str, dict] = field(default_factory=dict)
 
+    def to_dict(self) -> dict[str, object]:
+        """The report as written to disk: stored fields plus computed counts."""
+        return {
+            **self.__dict__,
+            "total_files": self.total_files,
+            "processed_count": self.processed_count,
+            "manual_review_count": self.manual_review_count,
+            "failed_count": self.failed_count,
+            "approved_count": self.approved_count,
+            "rejected_count": self.rejected_count,
+            "status": self.status,
+        }
+
     @property
     def total_files(self) -> int:
         return len(self.processed_files) + len(self.errors)

@@ -1,5 +1,7 @@
 import libcst as cst
 
+from langgraph_migration_agent.analysis.names import dotted_name
+
 
 class R001ImportMigration(cst.CSTTransformer):
     """Migrate create_react_agent imports to langchain.agents."""
@@ -29,14 +31,7 @@ class R001ImportMigration(cst.CSTTransformer):
             return updated_node
 
         # Check whether the import originates from langgraph.prebuilt.
-        is_langgraph_prebuilt = (
-            isinstance(original_import.module, cst.Attribute)
-            and isinstance(original_import.module.value, cst.Name)
-            and original_import.module.value.value == "langgraph"
-            and original_import.module.attr.value == "prebuilt"
-        )
-
-        if not is_langgraph_prebuilt:
+        if dotted_name(original_import.module) != "langgraph.prebuilt":
             return updated_node
 
         # Wildcard imports are outside the current migration scope.

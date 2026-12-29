@@ -19,6 +19,8 @@ from migration.test_llm_integration import MockProvider, proposal_for
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_langgraph_project"
 HOOK_FILE = "pre_model_hook_agent.py"
+# The fixture's two hooks that are eligible for a proposal.
+ELIGIBLE = (HOOK_FILE, "hooks/existing_middleware_agent.py")
 
 
 class FailingProvider(MockProvider):
@@ -36,9 +38,24 @@ def project(tmp_path, monkeypatch):
     return path
 
 
+class PerFileProvider(MockProvider):
+    """Answer with the proposal that matches the file being migrated."""
+
+    def propose(self, *, instructions, context):
+        self.response = self.responses[context["target_file"]]
+        return super().propose(instructions=instructions, context=context)
+
+
 def accepting_provider(project):
-    source = (project / HOOK_FILE).read_text(encoding="utf-8")
-    return MockProvider(proposal_for(source, target_file=HOOK_FILE))
+    provider = PerFileProvider("")
+    # The engine identifies a target by file name only.
+    provider.responses = {
+        Path(name).name: proposal_for(
+            (project / name).read_text(encoding="utf-8"), target_file=Path(name).name
+        )
+        for name in ELIGIBLE
+    }
+    return provider
 
 
 def smoke(monkeypatch, project, provider, reject=()):
@@ -76,7 +93,7 @@ def calls_made(report):
     }
 
 
-def test_three_runs_call_the_provider_once_and_then_change_nothing(monkeypatch, project):
+def test_three_runs_call_the_provider_only_in_the_first_run(monkeypatch, project):
     provider = accepting_provider(project)
 
     exit_code, summary, reports = smoke(monkeypatch, project, provider)
@@ -88,9 +105,10 @@ def test_three_runs_call_the_provider_once_and_then_change_nothing(monkeypatch, 
     assert [(c["from_run"], c["to_run"], c["passed"]) for c in summary["idempotency_checks"]] == [
         (1, 2, True), (2, 3, True),
     ]
-    assert provider.calls == 1
-    assert calls_made(reports[0]) == {HOOK_FILE: "accepted"}
+    assert provider.calls == len(ELIGIBLE)
+    assert calls_made(reports[0]) == dict.fromkeys(ELIGIBLE, "accepted")
     for report in reports[1:]:
+        assert calls_made(report) == {}
         assert {r["skip_reason"] for r in report["provider_records"].values()} == {
             "no_migration_unit"
         }
@@ -115,8 +133,8 @@ def test_provider_failure_leaves_hook_and_reruns_keep_flagging_it(monkeypatch, p
 
     assert exit_code == 0
     assert summary["status"] == "passed"
-    assert provider.calls == 1
-    assert calls_made(reports[0]) == {HOOK_FILE: "provider_error"}
+    assert provider.calls == len(ELIGIBLE)
+    assert calls_made(reports[0]) == dict.fromkeys(ELIGIBLE, "provider_error")
     assert any("R004" in d for d in reports[0]["manual_review"][HOOK_FILE])
     assert "private provider detail" not in json.dumps(reports)
 

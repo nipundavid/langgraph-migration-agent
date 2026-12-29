@@ -1,5 +1,7 @@
 import libcst as cst
 
+from langgraph_migration_agent.analysis.names import dotted_name
+
 
 class ImportAnalyzer(cst.CSTVisitor):
     """Find supported and unsupported create_react_agent import forms."""
@@ -9,12 +11,7 @@ class ImportAnalyzer(cst.CSTVisitor):
         self.has_unsupported_target_import = False
 
     def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
-        if not (
-            isinstance(node.module, cst.Attribute)
-            and isinstance(node.module.value, cst.Name)
-            and node.module.value.value == "langgraph"
-            and node.module.attr.value == "prebuilt"
-        ):
+        if dotted_name(node.module) != "langgraph.prebuilt":
             return
 
         if not isinstance(node.names, tuple):

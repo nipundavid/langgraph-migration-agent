@@ -54,8 +54,9 @@ Package root: `src/langgraph_migration_agent/`
 | Path | Role |
 | --- | --- |
 | `cli.py` | `migrate` and `smoke-test` commands, dependency wiring, interactive review |
+| `smoke_test.py` | Repeated runs, report verification, source preservation and rerun diffs |
 | `config.py` | Settings. Precedence: process env, `.env`, YAML, defaults |
-| `migration/migration_coordinator.py` | Run lifecycle: scan, process, persist state, `resume()` with decisions, approve, report |
+| `migration/migration_coordinator.py` | Run lifecycle: scan, process, persist state, pause, then `resume()` with decisions (the only approval path), report |
 | `migration/migration_run_state.py` | `migration_run_state.json`, written to the candidate directory |
 | `migration/file_processor.py` | Read, migrate, syntax-check, write candidate |
 | `migration/migration_engine.py` | Per-file analysis, strategy routing, rule order |
@@ -94,14 +95,12 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 - Name matching is not scope-aware, so a local function shadowing `create_react_agent` is renamed too (`UNACCOUNTED_EDGE_CASES.md`).
 - Aliased and wildcard imports are unsupported; R003 only handles string-literal `prompt=`.
 - `DirectoryScanner` takes every `*.py` under the input, including `.venv/`. `validate-langgraph.sh` creates a `.venv` in its target, so remove it before migrating that directory again.
-- The `llm.proposal`, `llm.retry`, `review` and `validation` YAML keys are not enforced. The 0.8 confidence threshold is hard-coded in `ProposalPolicy`, and retries are not implemented.
+- Human review, syntax validation and the 0.8 confidence threshold (in `ProposalPolicy`) are fixed in code. Retries are not implemented.
 - Reports record per file whether the R004 provider was called (`provider_records`), but not the proposal's content, confidence or rejection detail. Files that fail processing have no record.
 
 Where docs and code disagree, trust the code:
 
 - `README.md`, `ROADMAP.md`, ADR-002 and `migration-workflows.md` still place all migration evaluation in the future harness. The R004 eval scope above supersedes that.
-- `README.md` says an existing candidate directory can be replaced after a prompt. `OutputManager` raises `FileExistsError`.
-- `README.md` omits that default output directories have a `<run_id>` subfolder.
 - `README.md` says the default strategy is `DIRECT`. That is the code default, but the checked-in YAML selects `LLM_ASSISTED`.
 - `docs/architecture/migration-workflows.md` has an older M001 note calling the hook inspection diagnostic only. R004 does transform supported hooks.
 

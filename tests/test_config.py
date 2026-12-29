@@ -18,12 +18,11 @@ def test_defaults_preserve_direct_strategy_and_openai_defaults(tmp_path):
 
 def test_yaml_settings_and_nested_configuration_load(tmp_path):
     path = tmp_path / "migration-agent.yml"
-    path.write_text("migration:\n  strategy: LLM_ASSISTED\nllm:\n  provider: openai\n  model: yaml-model\n  timeout_seconds: 45\n  proposal:\n    min_confidence: 0.9\n", encoding="utf-8")
+    path.write_text("migration:\n  strategy: LLM_ASSISTED\nllm:\n  provider: openai\n  model: yaml-model\n  timeout_seconds: 45\n", encoding="utf-8")
     settings = load_settings(path, environ={})
     assert settings.strategy is ExecutionStrategy.LLM_ASSISTED
     assert settings.llm.model == "yaml-model"
     assert settings.llm.timeout_seconds == 45
-    assert settings.llm.proposal["min_confidence"] == 0.9
 
 
 def test_dotenv_secret_and_environment_overrides_take_precedence(tmp_path):

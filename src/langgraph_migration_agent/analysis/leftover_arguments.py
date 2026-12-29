@@ -2,6 +2,8 @@
 
 import libcst as cst
 
+from langgraph_migration_agent.analysis.names import dotted_name
+
 
 LEFTOVER_ARGUMENTS = {
     "pre_model_hook": "R004: pre_model_hook is left on create_agent, which does not "
@@ -41,10 +43,7 @@ def _imports_create_agent(statement: cst.BaseStatement) -> bool:
         return False
     return any(
         isinstance(small, cst.ImportFrom)
-        and isinstance(small.module, cst.Attribute)
-        and isinstance(small.module.value, cst.Name)
-        and small.module.value.value == "langchain"
-        and small.module.attr.value == "agents"
+        and dotted_name(small.module) == "langchain.agents"
         and isinstance(small.names, tuple)
         and any(
             alias.asname is None

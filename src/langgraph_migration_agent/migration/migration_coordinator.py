@@ -20,7 +20,7 @@ from langgraph_migration_agent.reporting.migration_reporter import MigrationRepo
 class MigrationCoordinator:
     def __init__(self, directory_scanner: DirectoryScanner,
                  output_manager: OutputManager, file_processor: FileProcessor,
-                 diff_generator: DiffGenerator, human_reviewer: HumanReviewer,
+                 diff_generator: DiffGenerator,
                  approved_output_manager: ApprovedOutputManager,
                  migration_reporter: MigrationReporter,
                  run_store: MigrationRunStore | None = None):
@@ -28,14 +28,13 @@ class MigrationCoordinator:
         self.output_manager = output_manager
         self.file_processor = file_processor
         self.diff_generator = diff_generator
-        self.human_reviewer = human_reviewer
         self.approved_output_manager = approved_output_manager
         self.migration_reporter = migration_reporter
         self.run_store = run_store or MigrationRunStore()
 
     def migrate(self, input_path: Path, output_path: Path | None = None,
-                approved_output_path: Path | None = None,
-                decisions: dict[Path, bool] | None = None) -> MigrationRunResult:
+                approved_output_path: Path | None = None) -> MigrationRunResult:
+        """Write candidates and pause; nothing is approved until ``resume``."""
         run_id = uuid4().hex
         if output_path is None:
             output_path = input_path.parent / f"{input_path.name}_migration_output" / run_id
@@ -70,18 +69,7 @@ class MigrationCoordinator:
             state.pending_reviews.append(PendingReview(item, diff))
         state.status = "pending_review"
         self.run_store.save(state)
-        if decisions is None:
-            # Injected policy adapters can resolve reviews without a terminal;
-            # the production HumanReviewer intentionally leaves them pending.
-            if not isinstance(self.human_reviewer, HumanReviewer):
-                decisions = {
-                    Path(item.file_path): self.human_reviewer.review_file(
-                        Path(item.file_path), item.diff).approved
-                    for item in state.pending_reviews
-                }
-                return self.resume(prepared, decisions)
-            return self._result(state)
-        return self.resume(prepared, decisions)
+        return self._result(state)
 
     def resume(self, candidate_path: Path, decisions: dict[Path, bool]) -> MigrationRunResult:
         state = self.run_store.load(candidate_path)
@@ -128,7 +116,6 @@ class MigrationCoordinator:
             processed_files=[Path(item) for item in state.processed_files],
             manual_review={Path(k): v for k, v in state.manual_review.items()},
             errors={Path(k): v for k, v in state.errors.items()},
-            review_decisions=[],
             approved_files=approved or [], rejected_files=rejected or [],
             pending_reviews={Path(item.file_path): item.diff for item in state.pending_reviews},
             run_id=state.run_id, status=state.status,
