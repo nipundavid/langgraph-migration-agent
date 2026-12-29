@@ -30,6 +30,10 @@ class MigrationReporter:
             rejected_files=[
                 str(path) for path in run_result.rejected_files
             ],
+            provider_records={
+                str(path): record
+                for path, record in run_result.provider_records.items()
+            },
         )
     
     def write(

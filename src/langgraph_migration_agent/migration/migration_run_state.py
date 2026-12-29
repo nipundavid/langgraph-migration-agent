@@ -23,6 +23,7 @@ class MigrationRunState:
     errors: dict[str, str] = field(default_factory=dict)
     pending_reviews: list[PendingReview] = field(default_factory=list)
     decisions: dict[str, bool] = field(default_factory=dict)
+    provider_records: dict[str, dict] = field(default_factory=dict)
 
 
 class MigrationRunStore:

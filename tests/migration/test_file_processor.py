@@ -124,7 +124,7 @@ def test_file_processor_returns_migration_diagnostics(tmp_path: Path):
     )
     processor = create_file_processor(engine)
 
-    diagnostics = processor.process(input_file, output_file)
+    diagnostics = processor.process(input_file, output_file).diagnostics
 
     assert diagnostics == expected_diagnostics
 

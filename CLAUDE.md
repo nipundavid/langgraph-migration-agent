@@ -1,0 +1,110 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Project
+
+A review-first CLI that migrates pre-1.0 LangGraph Python code to the LangGraph v1 agent API using LibCST. Phase 1 (deterministic R001–R003) is released as `v0.1.0`. Phase 2 is in progress: only R004 (`pre_model_hook` → `@before_model`) exists. Current milestone is Issue #11, automated three-run smoke coverage for LLM-assisted R004.
+
+Python 3.13+, `uv`, `libcst`, `typer`, `PyYAML`, `python-dotenv`. No linter, type checker or CI is configured.
+
+## Goal
+
+This is a learning and portfolio project built to production standards. The migration tool is the vehicle; the aim is to:
+
+1. Learn to build an agentic system with guardrails, evals and deterministic workflows.
+2. Later, build from scratch a reusable harness that can enclose this or any other agentic service.
+3. Produce a credible portfolio project.
+
+In practice: prefer depth on one agentic path (R004) over more migration rules, explain design trade-offs, and leave evidence (eval results, failures and what changed because of them, decision records). Extract the harness only once a second service shows what is actually shared; until then keep clean seams such as `ProposalProvider`.
+
+## Commands
+
+```bash
+uv sync
+
+# Full suite, offline. Use this form (see "Live provider calls" below).
+OPENAI_API_KEY=dummy LANGGRAPH_MIGRATION_LLM_BASE_URL=http://127.0.0.1:9 uv run pytest
+
+# One area or one test (add the same variables)
+uv run pytest tests/migration/
+uv run pytest tests/test_r003_prompt_rename.py -k <name>
+
+# Run the tool (prompts y/n for each file)
+uv run langgraph-migrate migrate <project> --strategy DIRECT
+uv run langgraph-migrate smoke-test <project> --runs 3 --strategy DIRECT
+
+# Optional: check migrated output against real LangChain/LangGraph packages
+cd <migrated-project> && <this-repo>/validate-langgraph.sh .
+```
+
+## Live provider calls
+
+The checked-in `migration-agent.yml` sets `strategy: LLM_ASSISTED`, and `load_settings()` reads it, plus `.env`, from the current directory. A `MigrationEngine()` built without an explicit strategy (as in `tests/e2e/`) will therefore call OpenAI if `.env` holds a key. `tests/conftest.py` only clears the strategy environment variable, which does not override the YAML.
+
+- In tests, pass `strategy=ExecutionStrategy.DIRECT`, or inject a fake `ProposalProvider`.
+- An empty `OPENAI_API_KEY` falls back to `.env`, so use a dummy value plus an unreachable base URL.
+- `logging.level: DEBUG` in the YAML logs raw model proposals.
+- Never read out, print or commit `.env`.
+
+## Architecture
+
+Package root: `src/langgraph_migration_agent/`
+
+| Path | Role |
+| --- | --- |
+| `cli.py` | `migrate` and `smoke-test` commands, dependency wiring, interactive review |
+| `config.py` | Settings. Precedence: process env, `.env`, YAML, defaults |
+| `migration/migration_coordinator.py` | Run lifecycle: scan, process, persist state, `resume()` with decisions, approve, report |
+| `migration/migration_run_state.py` | `migration_run_state.json`, written to the candidate directory |
+| `migration/file_processor.py` | Read, migrate, syntax-check, write candidate |
+| `migration/migration_engine.py` | Per-file analysis, strategy routing, rule order |
+| `migration/contextual_proposals.py` | R004 bounded context, proposal schema and policy |
+| `migration/llm_provider.py` | `ProposalProvider` protocol and OpenAI-compatible client (stdlib `urllib`) |
+| `analysis/import_analyzer.py` | Detects the supported unaliased import |
+| `rules/` | R001–R003 transformers; R004 analysis and transform in `pre_model_hook_migration.py` |
+| `validation/`, `reviewing/`, `reporting/` | `ast.parse` check, review decisions and approved output, JSON report |
+
+Flow per file: parse → `ImportAnalyzer` → R004 analysis on the **original** module → R004 edit (direct, or after a validated proposal) → **R001 → R003 → R002** → syntax check → candidate file → diff → human review → approved output.
+
+The order is required: R003 matches the original call name, which R002 then renames. R001–R003 together form the logical unit M001. R004 runs only when M001 applies.
+
+Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`, `ANALYSIS_INCONCLUSIVE`) are separate from the execution strategy (`DIRECT`, `LLM_ASSISTED`). Only `MIGRATION_REQUIRED` is transformed.
+
+## Invariants
+
+- Never modify the input tree. Candidate and approved directories stay separate from it and from each other, must be fresh, and existing data is never deleted.
+- Human review is mandatory. Successful transformation never implies approval.
+- When evidence is unclear, leave the source unchanged and add a diagnostic. Do not guess.
+- The model never supplies source code or patches. It returns a strict JSON proposal that only authorizes the fixed LibCST edit. Provider or proposal failures fail closed, and M001 still runs.
+- Every migration rule traces to a section of the [LangGraph v1 migration guide](https://docs.langchain.com/oss/python/migrate/langgraph-v1) and has tests, including for unsupported shapes.
+- Do not add new rules until the current phase's core objectives and exit criteria are met (see `ROADMAP.md`).
+- R004 evals (labelled cases, including ones that must be refused, and their scoring) are in scope here. The reusable harness is a separate future project; do not build it in this repository. Repeatable output across smoke-test runs is not evidence of correctness.
+- Claim something is implemented only when code and tests support it.
+
+## Working conventions
+
+- Test first: write the expected input and output, see it fail, make the smallest change, run the full suite.
+- Do not commit, push, merge, tag or release without explicit authorization.
+- Prefer LibCST edits that preserve formatting and comments.
+- Branches are named after the GitHub issue.
+
+## Known limitations and gotchas
+
+- Name matching is not scope-aware, so a local function shadowing `create_react_agent` is renamed too (`UNACCOUNTED_EDGE_CASES.md`).
+- Aliased and wildcard imports are unsupported; R003 only handles string-literal `prompt=`.
+- `DirectoryScanner` takes every `*.py` under the input, including `.venv/`. `validate-langgraph.sh` creates a `.venv` in its target, so remove it before migrating that directory again.
+- The `llm.proposal`, `llm.retry`, `review` and `validation` YAML keys are not enforced. The 0.8 confidence threshold is hard-coded in `ProposalPolicy`, and retries are not implemented.
+- Reports record per file whether the R004 provider was called (`provider_records`), but not the proposal's content, confidence or rejection detail. Files that fail processing have no record.
+
+Where docs and code disagree, trust the code:
+
+- `README.md`, `ROADMAP.md`, ADR-002 and `migration-workflows.md` still place all migration evaluation in the future harness. The R004 eval scope above supersedes that.
+- `README.md` says an existing candidate directory can be replaced after a prompt. `OutputManager` raises `FileExistsError`.
+- `README.md` omits that default output directories have a `<run_id>` subfolder.
+- `README.md` says the default strategy is `DIRECT`. That is the code default, but the checked-in YAML selects `LLM_ASSISTED`.
+- `docs/architecture/migration-workflows.md` has an older M001 note calling the hook inspection diagnostic only. R004 does transform supported hooks.
+
+## References
+
+`README.md`, `ROADMAP.md`, `docs/adr/ADR-001-*.md`, `docs/adr/ADR-002-*.md`, `docs/architecture/migration-workflows.md`, `UNACCOUNTED_EDGE_CASES.md`.

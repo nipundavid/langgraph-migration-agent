@@ -3,6 +3,7 @@ import logging
 import libcst as cst
 
 from langgraph_migration_agent.analysis.import_analyzer import ImportAnalyzer
+from langgraph_migration_agent.analysis.leftover_arguments import add_leftover_argument_flags
 from langgraph_migration_agent.config import Settings, load_settings
 from langgraph_migration_agent.migration.contextual_proposals import (
     PreModelHookContextBuilder,
@@ -16,6 +17,7 @@ from langgraph_migration_agent.migration.migration_contracts import (
     AnalysisOutcome,
     AnalysisResult,
     ExecutionStrategy,
+    ProviderRecord,
 )
 from langgraph_migration_agent.migration.migration_result import MigrationResult
 from langgraph_migration_agent.rules.r001_import_migration import R001ImportMigration
@@ -91,16 +93,20 @@ class MigrationEngine:
         if analysis.outcome is not AnalysisOutcome.MIGRATION_REQUIRED:
             r001 = R001ImportMigration()
             module.visit(r001)
-            return MigrationResult(code=source_code, diagnostics=analysis.diagnostics + r001.diagnostics, analysis=analysis)
+            return MigrationResult(
+                code=source_code, diagnostics=add_leftover_argument_flags(module, analysis.diagnostics + r001.diagnostics), analysis=analysis,
+                provider_record=ProviderRecord(False, skip_reason="no_migration_unit"))
 
         # R004 evidence always comes from original syntax; the model never chooses edit text.
         original_module = module
         r004_finding, direct_candidate = analyze_pre_model_hook(module, analyzer.imported_names)
         r004_analysis = r004_finding.analysis
         use_llm = self.strategy is ExecutionStrategy.LLM_ASSISTED and r004_analysis.outcome is AnalysisOutcome.MIGRATION_REQUIRED
+        record = ProviderRecord(False, skip_reason=self._skip_reason(r004_analysis.outcome))
 
         if use_llm:
             if self.llm_provider is None:
+                record = ProviderRecord(False, skip_reason="provider_not_configured")
                 r004_analysis = AnalysisResult(
                     AnalysisOutcome.ANALYSIS_INCONCLUSIVE,
                     diagnostics=[f"R004: LLM-assisted strategy has {self.provider_configuration_error or 'no provider configured'}; hook left unchanged."],
@@ -108,16 +114,21 @@ class MigrationEngine:
                 )
                 module = original_module
             else:
+                record = ProviderRecord(False, skip_reason="context_error")
                 try:
                     context = PreModelHookContextBuilder().build(source_code, target_file, r004_finding)
+                    provider_id = self.llm_provider.provider_id
+                    record = ProviderRecord(True, proposal_status="provider_error", provider_id=provider_id)
                     raw_proposal = self.llm_provider.propose(
                         instructions=_R004_INSTRUCTIONS, context=context.to_dict()
                     )
+                    record = ProviderRecord(True, proposal_status="rejected", provider_id=provider_id)
                     logger.debug("R004 raw proposal for %s: %s", target_file, raw_proposal)
                     module_code, _proposal = apply_validated_pre_model_hook_proposal(
                         source_code, raw_proposal, context, r004_finding
                     )
                     module = cst.parse_module(module_code)
+                    record = ProviderRecord(True, proposal_status="accepted", provider_id=provider_id)
                 except Exception as exc:
                     logger.warning(
                         "R004 proposal failed for %s (%s): %s",
@@ -144,8 +155,19 @@ class MigrationEngine:
 
         return MigrationResult(
             code=module.code,
-            diagnostics=r001.diagnostics + r002.diagnostics + r003.diagnostics + r004_analysis.diagnostics,
+            diagnostics=add_leftover_argument_flags(
+                module, r001.diagnostics + r002.diagnostics + r003.diagnostics + r004_analysis.diagnostics),
             analysis=analysis,
+            provider_record=record,
             strategy=self.strategy,
             scenario_analyses={"R004": r004_analysis},
         )
+
+    @staticmethod
+    def _skip_reason(outcome: AnalysisOutcome) -> str:
+        """Why no call is made, before provider availability is considered."""
+        if outcome is AnalysisOutcome.NO_MIGRATION_REQUIRED:
+            return "no_hook"
+        if outcome is AnalysisOutcome.MIGRATION_REQUIRED:
+            return "direct_strategy"
+        return "hook_not_eligible"

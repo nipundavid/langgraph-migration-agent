@@ -20,3 +20,4 @@ class MigrationRunResult:
     run_id: str | None = None
     status: str = "completed"
     candidate_path: Path | None = None
+    provider_records: dict[Path, dict] = field(default_factory=dict)

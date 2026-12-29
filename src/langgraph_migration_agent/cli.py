@@ -136,6 +136,10 @@ def _report_issues(
         },
         "approved_files": [path.as_posix() for path in result.approved_files],
         "rejected_files": [path.as_posix() for path in result.rejected_files],
+        "provider_records": {
+            path.as_posix(): record
+            for path, record in result.provider_records.items()
+        },
         "total_files": len(result.processed_files) + len(result.errors),
         "processed_count": len(result.processed_files),
         "manual_review_count": len(result.manual_review),
