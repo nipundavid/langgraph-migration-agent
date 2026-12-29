@@ -1,5 +1,5 @@
 migration:
-  strategy: LLM_ASSISTED
+  strategy: DIRECT
 
 llm:
   provider: openai
@@ -8,4 +8,4 @@ llm:
   timeout_seconds: 30
 
 logging:
-  level: DEBUG
+  level: INFO

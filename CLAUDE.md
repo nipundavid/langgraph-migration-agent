@@ -40,11 +40,11 @@ cd <migrated-project> && <this-repo>/validate-langgraph.sh .
 
 ## Live provider calls
 
-The checked-in `migration-agent.yml` sets `strategy: LLM_ASSISTED`, and `load_settings()` reads it, plus `.env`, from the current directory. A `MigrationEngine()` built without an explicit strategy (as in `tests/e2e/`) will therefore call OpenAI if `.env` holds a key. `tests/conftest.py` only clears the strategy environment variable, which does not override the YAML.
+The checked-in `migration-agent.yml` sets `strategy: DIRECT`, but `load_settings()` also reads `.env` and the process environment from the current directory, and both override the YAML. If either selects `LLM_ASSISTED`, a `MigrationEngine()` built without an explicit strategy (as in `tests/e2e/`) will call OpenAI when a key is available. `tests/conftest.py` only clears the strategy environment variable, which does not override `.env`.
 
 - In tests, pass `strategy=ExecutionStrategy.DIRECT`, or inject a fake `ProposalProvider`.
 - An empty `OPENAI_API_KEY` falls back to `.env`, so use a dummy value plus an unreachable base URL.
-- `logging.level: DEBUG` in the YAML logs raw model proposals.
+- `logging.level: DEBUG` logs raw model proposals; the checked-in YAML uses `INFO`.
 - Never read out, print or commit `.env`.
 
 ## Architecture
@@ -103,7 +103,6 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 Where docs and code disagree, trust the code:
 
 - `README.md`, `ROADMAP.md` and ADR-002 still place all migration evaluation in the future harness. The R004 eval scope above supersedes that.
-- `README.md` says the default strategy is `DIRECT`. That is the code default, but the checked-in YAML selects `LLM_ASSISTED`.
 
 ## References
 
