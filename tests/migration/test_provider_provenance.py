@@ -1,10 +1,12 @@
 """The report must say whether R004 called the model, and if not, why."""
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
+from langgraph_migration_agent import cli
 from langgraph_migration_agent.config import LLMSettings, Settings
 from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
@@ -12,6 +14,7 @@ from langgraph_migration_agent.migration.file_processor import FileProcessor
 from langgraph_migration_agent.migration.migration_contracts import ExecutionStrategy
 from langgraph_migration_agent.migration.migration_coordinator import MigrationCoordinator
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
+from langgraph_migration_agent.migration.migration_run_result import MigrationRunResult
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.reporting.migration_reporter import MigrationReporter
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
@@ -105,5 +108,44 @@ def test_report_keeps_record_across_resume(tmp_path):
             "skip_reason": None,
             "proposal_status": "accepted",
             "provider_id": "mock:test-model",
+            "risk_flags": ["Review behavior against deployed LangGraph versions."],
         }
     }
+
+
+def test_risk_flags_of_an_accepted_proposal_are_recorded():
+    record = record_for(SOURCE, MockProvider(proposal_for()))
+
+    assert list(record.risk_flags) == ["Review behavior against deployed LangGraph versions."]
+
+
+def test_reviewer_sees_risk_flags_before_being_asked(monkeypatch, capsys):
+    """Model text is untrusted: it is labelled, and cannot drive the terminal."""
+    flags = ["Ordering may change.", "Erase\x1b[2J screen\nApproved: yes"]
+    proposal = json.loads(proposal_for())
+    proposal["risk_flags"] = flags
+    record = record_for(SOURCE, MockProvider(json.dumps(proposal)))
+    pending = MigrationRunResult(
+        processed_files=[], manual_review={}, errors={}, approved_files=[], rejected_files=[],
+        pending_reviews={Path("agent.py"): "DIFF"}, run_id="r", status="pending_review",
+        candidate_path=Path("c"), provider_records={Path("agent.py"): asdict(record)},
+    )
+
+    class Coordinator:
+        def resume(self, candidate_path, decisions):
+            return pending
+
+    def answer(text):
+        print("PROMPT")
+        return "y"
+
+    monkeypatch.setattr(cli.typer, "prompt", answer)
+
+    cli._review_pending(Coordinator(), pending)
+
+    shown = capsys.readouterr().out
+    assert "Model-reported risks (not verified):" in shown
+    assert "  - Ordering may change.\n" in shown
+    assert "  - Erase[2J screen Approved: yes\n" in shown
+    assert "\x1b" not in shown
+    assert shown.index("Ordering may change.") < shown.index("PROMPT")

@@ -121,10 +121,10 @@ class MigrationProposal:
 class ProposalPolicy:
     """Strictly validate a proposal; model-provided source text is never accepted."""
 
-    SCHEMA_VERSION = "1.0"
+    SCHEMA_VERSION = "2.0"
     SCENARIO_ID = "pre_model_hook_to_before_model"
     ALLOWED_OPERATIONS = (
-        "decorate_before_model", "add_runtime_parameter", "register_as_middleware"
+        "add_before_model_wrapper", "register_as_middleware"
     )
 
     def validate_json(

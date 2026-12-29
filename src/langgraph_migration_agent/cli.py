@@ -64,6 +64,7 @@ def _review_pending(
     for file_path, diff in result.pending_reviews.items():
         typer.echo(f"\nReviewing: {file_path}")
         typer.echo(diff or "No changes detected.")
+        _print_risk_flags(result.provider_records.get(file_path, {}).get("risk_flags", ()))
         while True:
             answer = typer.prompt("Approve this file? [y/n]").strip().lower()
             if answer in {"y", "yes"}:
@@ -74,6 +75,16 @@ def _review_pending(
                 break
             typer.echo("Invalid input. Please enter y or n.")
     return coordinator.resume(result.candidate_path, decisions)
+
+
+def _print_risk_flags(risk_flags) -> None:
+    if not risk_flags:
+        return
+    typer.echo("Model-reported risks (not verified):")
+    for flag in risk_flags:
+        # Model output is untrusted: one line each, no terminal control characters.
+        printable = "".join(c for c in " ".join(flag.split()) if c.isprintable())
+        typer.echo(f"  - {printable}")
 
 
 def _print_run_summary(result: MigrationRunResult) -> None:

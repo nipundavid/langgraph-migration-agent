@@ -63,6 +63,8 @@ def test_sample_project_migration_end_to_end(tmp_path):
         Path("hooks/lambda_hook_agent.py"),
         Path("hooks/multiple_hooks_agent.py"),
         Path("hooks/existing_middleware_agent.py"),
+        Path("hooks/post_model_hook_agent.py"),
+        Path("hooks/routing_post_model_hook_agent.py"),
     }
 
     assert set(result.processed_files) == expected_files
@@ -92,8 +94,8 @@ def test_sample_project_migration_end_to_end(tmp_path):
     )
 
     assert "from langchain.agents.middleware import before_model" in migrated_hook
-    assert "@before_model\ndef trim_messages(state, runtime):" in migrated_hook
-    assert "middleware=[trim_messages]" in migrated_hook
+    assert "@before_model\ndef trim_messages_before_model(state, runtime):" in migrated_hook
+    assert "middleware=[trim_messages_before_model]" in migrated_hook
     assert "pre_model_hook=" not in migrated_hook
 
     # Assert: every output file is still valid Python.
@@ -111,9 +113,20 @@ def test_sample_project_migration_end_to_end(tmp_path):
 
     # Assert: the hook joins middleware that was already there, after it.
     existing = migrated("hooks/existing_middleware_agent.py")
-    assert "@before_model\ndef trim_messages(state, runtime):" in existing
-    assert "middleware=[log_calls, trim_messages]" in existing
+    assert "@before_model\ndef trim_messages_before_model(state, runtime):" in existing
+    assert "middleware=[log_calls, trim_messages_before_model]" in existing
     assert "pre_model_hook=" not in existing
+
+    # Assert: R005 turned the post-model hook into registered middleware.
+    post = migrated("hooks/post_model_hook_agent.py")
+    assert "@after_model\ndef mark_checked_after_model(state, runtime):" in post
+    assert "middleware=[mark_checked_after_model]" in post
+    assert "post_model_hook=" not in post
+
+    # Assert: a routing post-model hook is kept as written.
+    routing = migrated("hooks/routing_post_model_hook_agent.py")
+    assert "post_model_hook=route_reply" in routing
+    assert "after_model" not in routing
 
     # Assert: a wildcard import leaves the whole file untouched.
     wildcard = "wildcard_import_agent.py"
@@ -130,6 +143,13 @@ def test_sample_project_migration_end_to_end(tmp_path):
         assert "before_model" not in refused
         assert "middleware=" not in refused
 
+    # Assert: no migrated file keeps an import that v1 does not provide,
+    # including the files whose hooks were refused.
+    for relative_path in expected_files:
+        code = migrated(relative_path)
+        assert "from langgraph.types import RemoveMessage" not in code, relative_path
+        assert "from langgraph.graph import REMOVE_ALL_MESSAGES" not in code, relative_path
+
     # Assert: whatever was left unmigrated is flagged for the right reason,
     # and nothing else is.
     expected_flags = {
@@ -139,6 +159,7 @@ def test_sample_project_migration_end_to_end(tmp_path):
         "hooks/llm_input_hook_agent.py": "llm_input_messages",
         "hooks/lambda_hook_agent.py": "not a simple function reference",
         "hooks/multiple_hooks_agent.py": "Multiple pre_model_hook registrations",
+        "hooks/routing_post_model_hook_agent.py": "Every return must be None",
     }
     assert set(result.manual_review) == {Path(name) for name in expected_flags}
     for name, reason in expected_flags.items():
@@ -171,8 +192,8 @@ def test_sample_project_migration_end_to_end(tmp_path):
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
 
-    assert report["total_files"] == 11
-    assert report["processed_count"] == 11
+    assert report["total_files"] == 13
+    assert report["processed_count"] == 13
     assert report["failed_count"] == 0
-    assert report["approved_count"] == 11
+    assert report["approved_count"] == 13
     assert report["rejected_count"] == 0
