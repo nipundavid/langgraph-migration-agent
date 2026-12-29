@@ -1,7 +1,17 @@
+from dataclasses import dataclass
 from pathlib import Path
 
+from langgraph_migration_agent.migration.migration_contracts import ProviderRecord
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
+
+
+@dataclass(frozen=True)
+class FileOutcome:
+    """What the coordinator needs to know about one processed file."""
+
+    diagnostics: list[str]
+    provider_record: ProviderRecord | None = None
 
 
 class FileProcessor:
@@ -19,7 +29,7 @@ class FileProcessor:
         self,
         input_file: Path,
         output_file: Path,
-    ) -> list[str]:
+    ) -> FileOutcome:
 
         # Read the original Python source file.
         source_code = input_file.read_text(encoding="utf-8")
@@ -47,4 +57,4 @@ class FileProcessor:
         )
 
         # Return diagnostics so the caller can include them in the migration report.
-        return migration_result.diagnostics
+        return FileOutcome(migration_result.diagnostics, migration_result.provider_record)

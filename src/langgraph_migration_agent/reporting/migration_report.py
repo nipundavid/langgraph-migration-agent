@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -20,6 +20,9 @@ class MigrationReport:
     # Human review outcomes.
     approved_files: list[str]
     rejected_files: list[str]
+
+    # Per file: whether the proposal provider was called, and if not, why.
+    provider_records: dict[str, dict] = field(default_factory=dict)
 
     @property
     def total_files(self) -> int:

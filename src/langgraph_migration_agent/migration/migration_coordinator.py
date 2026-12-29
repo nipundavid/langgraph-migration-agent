@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from pathlib import Path
 from uuid import uuid4
 
@@ -52,10 +53,12 @@ class MigrationCoordinator:
         for relative_path in self.directory_scanner.scan(input_path):
             source, candidate = input_path / relative_path, prepared / relative_path
             try:
-                diagnostics = self.file_processor.process(source, candidate)
+                outcome = self.file_processor.process(source, candidate)
                 state.processed_files.append(relative_path.as_posix())
-                if diagnostics:
-                    state.manual_review[relative_path.as_posix()] = diagnostics
+                if outcome.diagnostics:
+                    state.manual_review[relative_path.as_posix()] = outcome.diagnostics
+                if outcome.provider_record:
+                    state.provider_records[relative_path.as_posix()] = asdict(outcome.provider_record)
             except Exception as exc:
                 state.errors[relative_path.as_posix()] = f"{type(exc).__name__}: {exc}"
         for item in state.processed_files:
@@ -129,4 +132,5 @@ class MigrationCoordinator:
             approved_files=approved or [], rejected_files=rejected or [],
             pending_reviews={Path(item.file_path): item.diff for item in state.pending_reviews},
             run_id=state.run_id, status=state.status,
-            candidate_path=Path(state.candidate_path))
+            candidate_path=Path(state.candidate_path),
+            provider_records={Path(k): v for k, v in state.provider_records.items()})

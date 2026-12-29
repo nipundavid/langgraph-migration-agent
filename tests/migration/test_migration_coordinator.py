@@ -2,7 +2,7 @@ from pathlib import Path
 from textwrap import dedent
 from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
-from langgraph_migration_agent.migration.file_processor import FileProcessor
+from langgraph_migration_agent.migration.file_processor import FileOutcome, FileProcessor
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.migration.migration_contracts import ExecutionStrategy
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
@@ -23,7 +23,7 @@ class FakeFileProcessor:
         self.diagnostics = diagnostics or {}
         self.failing_files = failing_files or []
 
-    def process(self, input_file: Path, output_file: Path) -> list[str]:
+    def process(self, input_file: Path, output_file: Path) -> FileOutcome:
 
         if input_file.name in self.failing_files:
             raise RuntimeError("Simulated processing failure")
@@ -33,7 +33,7 @@ class FakeFileProcessor:
         output_file.parent.mkdir(parents=True, exist_ok=True)
         output_file.write_text(source_code, encoding="utf-8")
 
-        return self.diagnostics.get(input_file.name, [])
+        return FileOutcome(self.diagnostics.get(input_file.name, []))
 
 class FakeHumanReviewer:
     def review_file(self, file_path, diff):
@@ -175,7 +175,7 @@ def test_coordinator_reviews_and_approves_migrated_file(tmp_path):
         def process(self, input_file, output_file):
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text("new_agent()\n", encoding="utf-8")
-            return []
+            return FileOutcome([])
 
     class FakeHumanReviewer:
         def review_file(self, file_path, diff):
@@ -220,7 +220,7 @@ def test_coordinator_excludes_rejected_file_from_approved_output(tmp_path):
         def process(self, input_file, output_file):
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text("new_agent()\n", encoding="utf-8")
-            return []
+            return FileOutcome([])
 
     class FakeHumanReviewer:
         def review_file(self, file_path, diff):
@@ -274,7 +274,7 @@ def test_coordinator_handles_mixed_review_decisions(tmp_path):
                 f"# Migrated {input_file.name}\n",
                 encoding="utf-8",
             )
-            return []
+            return FileOutcome([])
 
     class FakeHumanReviewer:
         def review_file(self, file_path, diff):
@@ -325,7 +325,7 @@ def test_coordinator_does_not_review_failed_files(tmp_path):
 
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text("# migrated\n", encoding="utf-8")
-            return []
+            return FileOutcome([])
 
     class FakeHumanReviewer:
         def __init__(self):
@@ -455,7 +455,7 @@ def test_run_state_pauses_resumes_and_allows_decision_change(tmp_path):
         def process(self, input_file, output_file):
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text(f"new_{input_file.name}()\n", encoding="utf-8")
-            return []
+            return FileOutcome([])
 
     coordinator = MigrationCoordinator(
         DirectoryScanner(), OutputManager(), Processor(), DiffGenerator(),

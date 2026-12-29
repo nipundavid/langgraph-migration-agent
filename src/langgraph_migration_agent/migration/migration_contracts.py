@@ -25,3 +25,16 @@ class AnalysisResult:
     outcome: AnalysisOutcome
     diagnostics: list[str] = field(default_factory=list)
     migration_unit_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ProviderRecord:
+    """Whether R004 called the proposal provider for one file, and what came of it."""
+
+    provider_called: bool
+    # Set only when no call was made: no_migration_unit, no_hook,
+    # hook_not_eligible, direct_strategy, provider_not_configured, context_error.
+    skip_reason: str | None = None
+    # Set only when a call was made: accepted, rejected, provider_error.
+    proposal_status: str | None = None
+    provider_id: str | None = None
