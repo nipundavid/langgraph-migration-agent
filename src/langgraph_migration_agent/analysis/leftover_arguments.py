@@ -8,6 +8,8 @@ from langgraph_migration_agent.analysis.names import dotted_name
 LEFTOVER_ARGUMENTS = {
     "pre_model_hook": "R004: pre_model_hook is left on create_agent, which does not "
                       "accept it; migrate the hook manually.",
+    "post_model_hook": "R005: post_model_hook is left on create_agent, which does not "
+                       "accept it; migrate the hook manually.",
     "prompt": "R003: prompt is left on create_agent, which does not accept it; "
               "move it to system_prompt or middleware manually.",
 }

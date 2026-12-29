@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Project
 
-A review-first CLI that migrates pre-1.0 LangGraph Python code to the LangGraph v1 agent API using LibCST. Phase 1 (deterministic R001–R003) is released as `v0.1.0`. Phase 2 is in progress: only R004 (`pre_model_hook` → `@before_model`) exists. Current milestone is Issue #11, automated three-run smoke coverage for LLM-assisted R004.
+A review-first CLI that migrates pre-1.0 LangGraph Python code to the LangGraph v1 agent API using LibCST. Phase 1 (deterministic R001–R003) is released as `v0.1.0`. Phase 2 is in progress: R004 (`pre_model_hook` → `@before_model`) and R005 (`post_model_hook` → `@after_model`, deterministic) exist. Current milestone is Issue #11, automated three-run smoke coverage for LLM-assisted R004.
 
 Python 3.13+, `uv`, `libcst`, `typer`, `PyYAML`, `python-dotenv`. No linter, type checker or CI is configured.
 
@@ -63,18 +63,19 @@ Package root: `src/langgraph_migration_agent/`
 | `migration/contextual_proposals.py` | R004 bounded context, proposal schema and policy |
 | `migration/llm_provider.py` | `ProposalProvider` protocol and OpenAI-compatible client (stdlib `urllib`) |
 | `analysis/import_analyzer.py` | Detects the supported unaliased import |
-| `rules/` | R001–R003 transformers; R004 analysis and transform in `pre_model_hook_migration.py` |
+| `rules/` | R001–R003 transformers; R004 analysis and transform in `pre_model_hook_migration.py`; R005 in `post_model_hook_migration.py`; message import fixes in `message_imports.py`, run for every M001 file |
 | `validation/`, `reviewing/`, `reporting/` | `ast.parse` check, review decisions and approved output, JSON report |
 
-Flow per file: parse → `ImportAnalyzer` → R004 analysis on the **original** module → R004 edit (direct, or after a validated proposal) → **R001 → R003 → R002** → syntax check → candidate file → diff → human review → approved output.
+Flow per file: parse → `ImportAnalyzer` → R004 analysis on the **original** module → R005 analysis on the original module → R004 edit (direct, or after a validated proposal) → R005 edit → **R001 → R003 → R002** → syntax check → candidate file → diff → human review → approved output.
 
-The order is required: R003 matches the original call name, which R002 then renames. R001–R003 together form the logical unit M001. R004 runs only when M001 applies.
+The order is required: R003 matches the original call name, which R002 then renames. R001–R003 together form the logical unit M001. R004 and R005 run only when M001 applies.
 
 Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`, `ANALYSIS_INCONCLUSIVE`) are separate from the execution strategy (`DIRECT`, `LLM_ASSISTED`). Only `MIGRATION_REQUIRED` is transformed.
 
 ## Invariants
 
 - Never modify the input tree. Candidate and approved directories stay separate from it and from each other, must be fresh, and existing data is never deleted.
+- Hook rules (R004, R005) never edit the user's hook function; they add a wrapper that calls it.
 - Human review is mandatory. Successful transformation never implies approval.
 - When evidence is unclear, leave the source unchanged and add a diagnostic. Do not guess.
 - The model never supplies source code or patches. It returns a strict JSON proposal that only authorizes the fixed LibCST edit. Provider or proposal failures fail closed, and M001 still runs.
@@ -85,6 +86,7 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 
 ## Working conventions
 
+- MVP first: support the simple, unambiguous shape. For an edge case, leave the source unchanged, flag it, and record it with an example in `UNACCOUNTED_EDGE_CASES.md`; do not build handling for it yet.
 - Test first: write the expected input and output, see it fail, make the smallest change, run the full suite.
 - Do not commit, push, merge, tag or release without explicit authorization.
 - Prefer LibCST edits that preserve formatting and comments.
@@ -96,13 +98,12 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 - Aliased and wildcard imports are unsupported; R003 only handles string-literal `prompt=`.
 - `DirectoryScanner` takes every `*.py` under the input, including `.venv/`. `validate-langgraph.sh` creates a `.venv` in its target, so remove it before migrating that directory again.
 - Human review, syntax validation and the 0.8 confidence threshold (in `ProposalPolicy`) are fixed in code. Retries are not implemented.
-- Reports record per file whether the R004 provider was called (`provider_records`), but not the proposal's content, confidence or rejection detail. Files that fail processing have no record.
+- Reports record per file whether the R004 provider was called (`provider_records`), and an accepted proposal's `risk_flags` (shown to the reviewer), but not the rest of the proposal, its confidence or rejection detail. Files that fail processing have no record.
 
 Where docs and code disagree, trust the code:
 
-- `README.md`, `ROADMAP.md`, ADR-002 and `migration-workflows.md` still place all migration evaluation in the future harness. The R004 eval scope above supersedes that.
+- `README.md`, `ROADMAP.md` and ADR-002 still place all migration evaluation in the future harness. The R004 eval scope above supersedes that.
 - `README.md` says the default strategy is `DIRECT`. That is the code default, but the checked-in YAML selects `LLM_ASSISTED`.
-- `docs/architecture/migration-workflows.md` has an older M001 note calling the hook inspection diagnostic only. R004 does transform supported hooks.
 
 ## References
 

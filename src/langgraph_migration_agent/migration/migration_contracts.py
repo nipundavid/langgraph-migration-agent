@@ -38,3 +38,5 @@ class ProviderRecord:
     # Set only when a call was made: accepted, rejected, provider_error.
     proposal_status: str | None = None
     provider_id: str | None = None
+    # The model's own warnings about an accepted proposal: unverified text.
+    risk_flags: tuple[str, ...] = ()

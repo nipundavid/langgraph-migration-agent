@@ -2,7 +2,7 @@
 
 A deterministic, review-first migration tool for moving supported pre-1.0 LangGraph Python code to the LangGraph v1 agent API.
 
-**Current status:** Phase 1 is complete. Phase 2 is in progress: R004 covers a narrow `pre_model_hook` to `@before_model` middleware migration with a deterministic transform and an optional, guarded LLM proposal route. The other Phase 2 scenarios, bounded retries, full provenance reporting, and enterprise deployment controls are not implemented.
+**Current status:** Phase 1 is complete. Phase 2 is in progress: R004 covers a narrow `pre_model_hook` to `@before_model` middleware migration with a deterministic transform and an optional, guarded LLM proposal route, and R005 covers a narrow `post_model_hook` to `@after_model` migration deterministically. The callable `prompt` and human-in-the-loop scenarios, bounded retries, full provenance reporting, and enterprise deployment controls are not implemented.
 
 ## What it does
 
@@ -47,11 +47,21 @@ The engine analyzes imports first, then applies **R001 → R003 → R002**. This
 
 ### R004 — `pre_model_hook` to `@before_model`
 
-R004 is an in-progress Phase 2 slice. It classifies hook findings and transforms only the documented narrow contract: one resolved, undecorated hook, exactly one required state parameter, a return shape that explicitly removes messages with `RemoveMessage(id=REMOVE_ALL_MESSAGES)`, and either no existing `middleware` argument or a literal middleware list. The transform adds `@before_model`, the runtime parameter, and middleware registration using fixed LibCST edits. Unsupported or inconclusive shapes are left unchanged and reported diagnostically.
+R004 is an in-progress Phase 2 slice. It classifies hook findings and transforms only the documented narrow contract: one resolved, undecorated hook, exactly one required state parameter, a return shape that explicitly removes messages with `RemoveMessage(id=REMOVE_ALL_MESSAGES)`, and either no existing `middleware` argument or a literal middleware list. The hook function is left exactly as written, so code that calls or imports it keeps working. The transform adds a `<hook>_before_model(state, runtime)` wrapper decorated with `@before_model`, which calls the hook, and registers the wrapper as middleware using fixed LibCST edits. It refuses if that name is already in use. Unsupported or inconclusive shapes are left unchanged and reported diagnostically.
 
 The default strategy is `DIRECT`. An optional `LLM_ASSISTED` strategy can be configured for supported findings; it sends bounded context to the configured OpenAI provider and requires a strict, evidence-backed proposal before authorizing the same fixed transform. The model does not provide source patches. Provider or proposal failures leave the hook unchanged; R001–R003 still run. See [ADR-002](docs/adr/ADR-002-llm-assisted-contextual-migration.md) and [migration workflow documentation](docs/architecture/migration-workflows.md) for boundaries and limitations.
 
-The `post_model_hook`, callable `prompt`, and human-in-the-loop scenarios in ADR-002 are not implemented. Unsupported patterns are not guessed at.
+The callable `prompt` and human-in-the-loop scenarios in ADR-002 are not implemented. Unsupported patterns are not guessed at; known gaps are listed in [UNACCOUNTED_EDGE_CASES.md](UNACCOUNTED_EDGE_CASES.md).
+
+### Message helper imports
+
+In every file that gets the `create_react_agent` migration, `RemoveMessage` imported from `langgraph.types` moves to `langchain_core.messages`, and `REMOVE_ALL_MESSAGES` imported from `langgraph.graph` moves to `langgraph.graph.message`. This happens whether or not a hook in the file can be migrated, because the old paths do not import with LangGraph 1.3.0.
+
+### R005 — `post_model_hook` to `@after_model`
+
+Follows "Post-model hook" in the [LangChain v1 migration guide](https://docs.langchain.com/oss/python/migrate/langchain-v1). It is deterministic under both strategies. The hook function is left as written; a `<hook>_after_model(state, runtime)` wrapper decorated with `@after_model` calls it and is registered as middleware.
+
+It applies only when the hook is one top-level, undecorated function taking a single state argument, on one agent with no existing `middleware`, and every `return` is `None` or a literal dict without `jump_to`. Anything else is left unchanged and flagged for manual review.
 
 ## Requirements
 
@@ -156,7 +166,7 @@ Each run takes the previous run's candidate output as its input, not the approve
 your project ──run 1──▶ run-1-candidates ──run 2──▶ run-2-candidates ──run 3──▶ run-3-candidates
 ```
 
-- You are asked to approve every processed file on every run. The sample project has 11 files, so three runs means 33 prompts.
+- You are asked to approve every processed file on every run. The sample project has 13 files, so three runs means 39 prompts.
 - Run 1 does the migration. Later runs should change nothing and show `No changes detected.`
 - With `LLM_ASSISTED`, the model is normally called only in run 1, once per eligible hook. After that there is no `create_react_agent` left to migrate, so the reruns do not show how consistently the model answers.
 - A model call that fails or is rejected leaves the hook unchanged. It is flagged for manual review, and the test can still pass.
@@ -196,7 +206,7 @@ Start with `summary.json`. Then open `run-1-candidates/migration_report.json`:
 
 - `manual_review` lists what still needs your attention, file by file.
 - `errors` lists files that could not be processed.
-- `provider_records` shows whether the model was called for each processed file. If it was, `proposal_status` is `accepted`, `rejected` or `provider_error`. If it was not, `skip_reason` says why:
+- `provider_records` shows whether the model was called for each processed file. If it was, `proposal_status` is `accepted`, `rejected` or `provider_error`. An accepted proposal also carries `risk_flags`, the model's own unverified warnings. They are shown under the diff when you review the file. If no call was made, `skip_reason` says why:
 
 | `skip_reason` | Meaning |
 | --- | --- |
@@ -399,7 +409,7 @@ Historical baseline: the project owner reported all 56 tests passing after CLI i
 - Import analysis is not scope-aware; a local parameter or declaration shadowing `create_react_agent` can be incorrectly treated as the imported function by R002/R003. This is documented and deferred.
 - Existing target-import detection, duplicate-import prevention, and import merging are deferred.
 - Syntax validation does not establish runtime or behavioural correctness.
-- Phase 2 currently supports only the R004 `pre_model_hook` slice described above. R004 proposal and validation provenance is not fully persisted in the JSON report; retries, the other Phase 2 scenarios, resumable agent orchestration, sandboxing, policy enforcement, and enterprise deployment controls are not implemented.
+- Phase 2 currently supports only the R004 `pre_model_hook` and R005 `post_model_hook` slices described above. R004 proposal and validation provenance is not fully persisted in the JSON report; retries, the callable `prompt` and human-in-the-loop scenarios, resumable agent orchestration, sandboxing, policy enforcement, and enterprise deployment controls are not implemented.
 
 See ADR-001 and the roadmap before extending the migration scope.
 

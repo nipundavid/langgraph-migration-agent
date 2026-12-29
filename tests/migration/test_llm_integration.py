@@ -58,7 +58,7 @@ def proposal_for(source=SOURCE, target_file="agent.py"):
     finding, _ = analyze_pre_model_hook(module, imports.imported_names)
     context = PreModelHookContextBuilder().build(source, target_file, finding)
     payload = {
-        "schema_version": "1.0", "migration_unit_id": "R004",
+        "schema_version": "2.0", "migration_unit_id": "R004",
         "scenario_id": context.scenario_id, "target_file": context.target_file,
         "source_sha256": context.source_sha256, "evidence_ids": list(context.evidence_ids),
         "operations": [{"operation": op, "hook_name": finding.hook_name} for op in ProposalPolicy.ALLOWED_OPERATIONS],
@@ -101,10 +101,10 @@ def test_fixture_r004_migration_end_to_end_with_mocked_provider():
     assert "from langchain_core.messages import RemoveMessage" in result.code
     assert "from langgraph.graph.message import REMOVE_ALL_MESSAGES" in result.code
     assert "@before_model" in result.code
-    assert "def trim_messages(state, runtime):" in result.code
+    assert "def trim_messages_before_model(state, runtime):" in result.code
     assert "RemoveMessage(id=REMOVE_ALL_MESSAGES)" in result.code
     assert '*state["messages"][-5:]' in result.code
-    assert "middleware=[trim_messages]" in result.code
+    assert "middleware=[trim_messages_before_model]" in result.code
     assert "pre_model_hook=" not in result.code
 
 
@@ -127,7 +127,7 @@ def test_logged_openai_r004_response_is_rejected_fail_closed(caplog):
     )
     source = fixture.read_text(encoding="utf-8")
     logged_response = json.dumps({
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "migration_unit_id": "R004",
         "scenario_id": "pre_model_hook_to_before_model",
         "target_file": "pre_model_hook_agent.py",
@@ -219,3 +219,16 @@ def test_provider_configuration_is_environment_driven(monkeypatch, tmp_path):
     assert config is not None
     assert config.model == "test-model"
     assert config.api_key == "test-secret"
+
+
+def test_model_is_told_the_schema_version_it_must_return():
+    """A real model cannot guess it: the version is not part of the bounded context."""
+    class CapturingProvider(MockProvider):
+        def propose(self, *, instructions, context):
+            self.instructions = instructions
+            return super().propose(instructions=instructions, context=context)
+
+    provider = CapturingProvider(proposal_for())
+    MigrationEngine(provider, ExecutionStrategy.LLM_ASSISTED).migrate(SOURCE, "agent.py")
+
+    assert f'schema_version must be "{ProposalPolicy.SCHEMA_VERSION}"' in provider.instructions

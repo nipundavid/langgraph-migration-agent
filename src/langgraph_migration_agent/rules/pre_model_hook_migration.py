@@ -5,11 +5,17 @@ import hashlib
 from dataclasses import dataclass
 
 import libcst as cst
+from libcst import matchers as m
 
 from langgraph_migration_agent.analysis.names import dotted_name
 from langgraph_migration_agent.migration.migration_contracts import (
     AnalysisOutcome,
     AnalysisResult,
+)
+from langgraph_migration_agent.rules.hook_wrapper import (
+    add_wrapper,
+    name_in_use,
+    wrapper_name,
 )
 
 
@@ -32,6 +38,7 @@ class PreModelHookMigration(cst.CSTVisitor):
         self.has_required_overwrite_imports = False
 
     def visit_Module(self, node: cst.Module) -> None:
+        self.module = node
         for statement in node.body:
             if not isinstance(statement, cst.FunctionDef):
                 continue
@@ -111,6 +118,13 @@ class PreModelHookMigration(cst.CSTVisitor):
             return PreModelHookFinding(AnalysisResult(
                 AnalysisOutcome.ANALYSIS_INCONCLUSIVE,
                 [f"R004: Could not resolve pre_model_hook '{hook_ref.value}'; no hook transformation was made."],
+                "R004",
+            ))
+        wrapper = wrapper_name(hook_ref.value, "before_model")
+        if name_in_use(self.module, wrapper):
+            return PreModelHookFinding(AnalysisResult(
+                AnalysisOutcome.ANALYSIS_INCONCLUSIVE,
+                [f"R004: The wrapper name '{wrapper}' is already in use; no hook transformation was made."],
                 "R004",
             ))
         reason = self._unsupported_shape(hook)
@@ -221,24 +235,11 @@ class _ReturnShapeDetector(cst.CSTVisitor):
 
 
 class _R004Transformer(cst.CSTTransformer):
-    def __init__(self, hook_function: cst.FunctionDef, hook_name: str, imported_names: dict[str, str]) -> None:
-        self.hook_function = hook_function
+    """Replace the pre_model_hook argument with the wrapper in middleware."""
+
+    def __init__(self, hook_name: str, imported_names: dict[str, str]) -> None:
         self.hook_name = hook_name
         self.imported_names = imported_names
-
-    def leave_FunctionDef(self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef) -> cst.FunctionDef:
-        if original_node is not self.hook_function:
-            return updated_node
-        params = updated_node.params
-        runtime = cst.Param(name=cst.Name("runtime"))
-        if params.params:
-            params = params.with_changes(params=(*params.params, runtime))
-        else:
-            params = params.with_changes(params=(runtime,))
-        return updated_node.with_changes(
-            params=params,
-            decorators=(cst.Decorator(decorator=cst.Name("before_model")), *updated_node.decorators),
-        )
 
     def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.Call:
         if not (isinstance(original_node.func, cst.Name) and original_node.func.value in self.imported_names):
@@ -248,21 +249,46 @@ class _R004Transformer(cst.CSTTransformer):
         if hook_arg is None or not isinstance(hook_arg.value, cst.Name) or hook_arg.value.value != self.hook_name:
             return updated_node
         middleware = next((a for a in args if a.keyword is not None and a.keyword.value == "middleware"), None)
-        args.remove(hook_arg)
         if middleware is None:
+            args.remove(hook_arg)
             args.append(hook_arg.with_changes(
                 keyword=cst.Name("middleware"),
-                value=cst.List([cst.Element(cst.Name(self.hook_name))]),
+                value=cst.List([cst.Element(cst.Name(wrapper_name(self.hook_name, "before_model")))]),
             ))
         elif isinstance(middleware.value, cst.List):
             replacement = middleware.with_changes(value=middleware.value.with_changes(
-                elements=(*middleware.value.elements, cst.Element(cst.Name(self.hook_name)))
+                elements=(*middleware.value.elements, cst.Element(cst.Name(wrapper_name(self.hook_name, "before_model"))))
             ))
             args[args.index(middleware)] = replacement
+            args = _without_argument(args, hook_arg)
         else:
             # This branch is rejected during preflight; retain a defensive guard.
             return original_node
         return updated_node.with_changes(args=tuple(args))
+
+
+def _without_argument(args: list[cst.Arg], removed: cst.Arg) -> list[cst.Arg]:
+    """Remove one argument, keeping the closing paren where it was."""
+    index = args.index(removed)
+    remaining = args[:index] + args[index + 1:]
+    if index == 0 or index < len(args) - 1:
+        return remaining
+
+    previous = remaining[-1]
+    separator = previous.comma
+    if isinstance(separator, cst.Comma) and isinstance(separator.whitespace_after, cst.ParenthesizedWhitespace):
+        # One argument per line: keep the comma and any comment after it, and
+        # take the closing paren's indentation from the removed argument.
+        closing = (removed.comma.whitespace_after if isinstance(removed.comma, cst.Comma)
+                   else removed.whitespace_after_arg)
+        if isinstance(closing, cst.ParenthesizedWhitespace):
+            separator = separator.with_changes(whitespace_after=separator.whitespace_after.with_changes(
+                indent=closing.indent, last_line=closing.last_line))
+            remaining[-1] = previous.with_changes(comma=separator)
+            return remaining
+    remaining[-1] = previous.with_changes(
+        comma=removed.comma, whitespace_after_arg=removed.whitespace_after_arg)
+    return remaining
 
 
 def _apply_controlled_transform(
@@ -282,14 +308,11 @@ def _apply_controlled_transform(
     module.visit(preflight)
     if preflight.unsafe:
         return module
-    hook_function = next((
-        statement for statement in module.body
-        if isinstance(statement, cst.FunctionDef) and statement.name.value == hook_name
-    ), None)
-    if hook_function is None:
+    if not any(isinstance(statement, cst.FunctionDef) and statement.name.value == hook_name
+               for statement in module.body):
         return module
-    transformed = module.visit(_R004Transformer(hook_function, hook_name, imported_names))
-    transformed = _rewrite_message_imports(transformed)
+    transformed = module.visit(_R004Transformer(hook_name, imported_names))
+    transformed = add_wrapper(transformed, hook_name, "before_model")
     has_import = False
     for statement in transformed.body:
         if not isinstance(statement, cst.SimpleStatementLine):
@@ -319,60 +342,6 @@ def _apply_controlled_transform(
     ),)))
     return transformed.with_changes(body=tuple(body))
 
-
-
-def _rewrite_message_imports(module: cst.Module) -> cst.Module:
-    """Move legacy message helper imports to their LangGraph v1 package paths."""
-    rewrites = {
-        ("langgraph.types", "RemoveMessage"): "langchain_core.messages",
-        ("langgraph.graph", "REMOVE_ALL_MESSAGES"): "langgraph.graph.message",
-    }
-    body: list[cst.BaseStatement] = []
-    for statement in module.body:
-        if not isinstance(statement, cst.SimpleStatementLine):
-            body.append(statement)
-            continue
-
-        updated_small: list[cst.BaseSmallStatement] = []
-        additions: list[cst.BaseStatement] = []
-        for small in statement.body:
-            if not isinstance(small, cst.ImportFrom) or not isinstance(small.names, tuple):
-                updated_small.append(small)
-                continue
-            old_module = dotted_name(small.module)
-            matching = [
-                alias for alias in small.names
-                if isinstance(alias, cst.ImportAlias)
-                and isinstance(alias.name, cst.Name)
-                and (old_module, alias.name.value) in rewrites
-            ]
-            if not matching:
-                updated_small.append(small)
-                continue
-
-            destinations = {rewrites[(old_module, alias.name.value)] for alias in matching}
-            if len(destinations) == 1 and len(matching) == len(small.names):
-                updated_small.append(small.with_changes(module=cst.parse_expression(destinations.pop())))
-                continue
-
-            remaining = tuple(alias for alias in small.names if alias not in matching)
-            if remaining:
-                updated_small.append(small.with_changes(names=remaining))
-            destinations_to_aliases: dict[str, list[cst.ImportAlias]] = {}
-            for alias in matching:
-                destination = rewrites[(old_module, alias.name.value)]
-                destinations_to_aliases.setdefault(destination, []).append(alias)
-            additions.extend(
-                cst.SimpleStatementLine(body=(cst.ImportFrom(
-                    module=cst.parse_expression(destination),
-                    names=tuple(aliases),
-                ),))
-                for destination, aliases in destinations_to_aliases.items()
-            )
-
-        body.append(statement.with_changes(body=tuple(updated_small)))
-        body.extend(additions)
-    return module.with_changes(body=tuple(body))
 
 
 def _is_future_import(statement: cst.BaseStatement) -> bool:

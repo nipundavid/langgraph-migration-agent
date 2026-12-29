@@ -178,7 +178,7 @@ def test_migration_engine_accepts_explicit_message_overwrite(
 
     assert "pre_model_hook=" not in result.code
     assert "@before_model" in result.code
-    assert "middleware=[trim_messages]" in result.code
+    assert "middleware=[trim_messages_before_model]" in result.code
     assert result.scenario_analyses["R004"].outcome is AnalysisOutcome.MIGRATION_REQUIRED
 
 def test_migration_engine_reports_lambda_pre_model_hook(

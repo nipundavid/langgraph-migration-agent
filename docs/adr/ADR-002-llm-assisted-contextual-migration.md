@@ -1,6 +1,6 @@
 # ADR-002: LLM-Assisted Contextual Migration for Phase 2
 
-**Status:** Accepted — R004 direct transformation and opt-in guarded proposal route implemented; other Phase 2 scenarios and controls remain in progress
+**Status:** Accepted — R004 (`pre_model_hook`) direct and opt-in proposal routes and R005 (`post_model_hook`) deterministic route implemented; callable `prompt`, HITL and the remaining controls are in progress
 **Date:** 8 December 2026  
 **Decision:** Introduce an LLM-assisted migration proposal workflow for contextual LangGraph v1 migrations while retaining the deterministic Phase 1 engine as the foundation.
 
@@ -110,6 +110,8 @@ The proposal must account for the legacy hook's behavior and the target middlewa
 
 The proposal must account for the legacy hook's behavior and the target middleware contract, including relevant model-response handling. It must not assume a direct textual rename is sufficient.
 
+**Implemented as R005, deterministic only.** For the supported shape the mapping is mechanical, so there is no judgement for a model to make and no scenario instruction set. A hook qualifies when it is one top-level, undecorated function taking a single state argument, on one agent with no existing `middleware`, and every `return` is `None` or a literal dict without `jump_to`. Source: "Post-model hook" in the LangChain v1 migration guide.
+
 ### 5.3 Callable `prompt` → `@dynamic_prompt`
 
 The proposal must inspect the callable's behavior and required context to suggest a dynamic-prompt middleware implementation. Nontrivial dependencies, side effects, or unresolved inputs must be reported as assumptions or review findings.
@@ -208,7 +210,7 @@ Every analyzed logical migration resolves to one shared analysis outcome:
 - **UNSUPPORTED** — a migration candidate is recognized, but its construct or semantics are outside the supported contract.
 - **ANALYSIS_INCONCLUSIVE** — available evidence cannot determine applicability or a safe transformation.
 
-These are analysis outcomes, not execution statuses. The shared `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` contracts are now implemented in the migration package and attached to `MigrationResult`. The engine emits outcomes for M001 and R004; R004 can also emit `ANALYSIS_INCONCLUSIVE` when the proposal route is unavailable or rejected. Strategy remains a separate choice:
+These are analysis outcomes, not execution statuses. The shared `AnalysisOutcome`, `AnalysisResult`, and `ExecutionStrategy` contracts are now implemented in the migration package and attached to `MigrationResult`. The engine emits outcomes for M001, R004 and R005; R004 can also emit `ANALYSIS_INCONCLUSIVE` when the proposal route is unavailable or rejected. Strategy remains a separate choice:
 
 - **DIRECT** — use the deterministic transformer for a supported, unambiguous migration such as M001.
 - **LLM_ASSISTED** — request a bounded proposal for a contextual scenario such as S1. An opt-in R004 route using the configured OpenAI provider is implemented; the strategy remains unavailable for the other scenarios until their analysis and proposal contracts are implemented.
@@ -280,7 +282,7 @@ The diagram describes the composite design contract. It does not change ADR-001'
 
 ### 10.6 LLM_ASSISTED path: S1 hook migration
 
-S1 covers `pre_model_hook` → `@before_model` middleware. Analysis collects scenario-specific evidence about the legacy hook's inputs, state/message handling, return behavior, and the target agent construction. The model proposes typed operations against this bounded context; application and acceptance remain controlled by the host.
+S1 covers `pre_model_hook` → `@before_model` middleware. The proposal (schema version 2.0) authorizes exactly two operations, `add_before_model_wrapper` and `register_as_middleware`; see section 10.10. Analysis collects scenario-specific evidence about the legacy hook's inputs, state/message handling, return behavior, and the target agent construction. The model proposes typed operations against this bounded context; application and acceptance remain controlled by the host.
 
 ```mermaid
 flowchart TD
@@ -341,15 +343,31 @@ Harness is a distinct, future standalone project for migration evaluation/testin
 
 ### 10.9 Implementation status
 
-R004 implements scenario analysis outcomes, bounded context construction, a configured provider abstraction, opt-in strategy routing, strict structured proposal/source/evidence/confidence/policy validation, and a fixed-operation LibCST transformer. The default deterministic engine remains available. Provider failures, invalid proposals, and insufficient confidence or evidence mark R004 inconclusive and leave its hook unchanged while the independent R001–R003 migrations continue. Successful candidates flow through syntax validation, candidate output, diff, and human review. Bounded retry/correction, full provenance persistence, and broader hook semantics remain unimplemented. ADR-001's completed Phase 1 facts remain historical and unchanged. Mandatory human review and shared validation remain requirements for both execution paths.
+R004 implements scenario analysis outcomes, bounded context construction, a configured provider abstraction, opt-in strategy routing, strict structured proposal/source/evidence/confidence/policy validation, and a fixed-operation LibCST transformer. The default deterministic engine remains available. Provider failures, invalid proposals, and insufficient confidence or evidence mark R004 inconclusive and leave its hook unchanged while the independent R001–R003 migrations continue. Successful candidates flow through syntax validation, candidate output, diff, and human review. R005 implements deterministic analysis and transformation for `post_model_hook`. Run reports record whether the R004 provider was called and why not. Bounded retry/correction, full provenance persistence, and broader hook semantics remain unimplemented. ADR-001's completed Phase 1 facts remain historical and unchanged. Mandatory human review and shared validation remain requirements for both execution paths.
 
-### 10.10 Revision history
+### 10.10 Decision: wrap legacy hooks instead of decorating them
+
+**Context.** Decorating a hook turns the function into middleware. Any other code that calls or imports it could break. Analysis reads one file at a time, so a caller in another file cannot be detected.
+
+**Decision.** R004 and R005 leave the hook function unchanged. They add `<hook>_before_model` or `<hook>_after_model`, a wrapper that carries the decorator and the `runtime` parameter and calls the hook, and register the wrapper as middleware. An async hook gets an async wrapper. Every supported hook is wrapped, so there is one code path.
+
+**Alternatives.**
+
+- Decorate the hook and refuse when it is used elsewhere in the file: simple, but silently misses callers in other files.
+- Wrap only when another use is found: smaller diffs, with the same blind spot.
+- Find and rewrite every caller: needs project-wide analysis and can still miss indirect uses.
+
+**Consequences.** Callers keep working. Each migrated hook adds one function, even when nothing else uses it. A rule refuses if the wrapper name is already taken. The wrapper looks the hook up when it runs, so rebinding the name later changes behaviour, which the legacy code did not do; this is not detected (see `UNACCOUNTED_EDGE_CASES.md`). The output has not been run against the installed LangChain packages.
+
+### 10.11 Revision history
 
 | Date | Revision |
 | --- | --- |
 | 9 December 2026 | Accepted and documented the shared analysis/execution model, logical migration unit M001, scenario-specific evidence, proposal/policy/CST controls, common review lifecycle, S1 workflow, and standalone Harness boundary. Implementation remains pending. |
+| 29 December 2026 | Recorded R005 as a deterministic rule for `post_model_hook`. Hooks are now wrapped rather than decorated (10.10), and the R004 proposal schema moved to version 2.0 with two operations. |
 
 ## 11. References
 
 - ADR-001: Deterministic Migration Rules for LangGraph v1 — `docs/adr/ADR-001-deterministic-migration-rules.md`
 - Official LangGraph v1 migration guide: https://docs.langchain.com/oss/python/migrate/langgraph-v1
+- LangChain v1 migration guide (model hooks): https://docs.langchain.com/oss/python/migrate/langchain-v1

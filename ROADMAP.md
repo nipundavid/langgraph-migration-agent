@@ -23,6 +23,8 @@ The presence of a change in the guide does not mean it is safe to automate. Each
 
 Rules must not be invented from assumptions or unrelated migration advice. If the official guide links to another authoritative document for a specific change, record that reference explicitly.
 
+The model hook changes (R004, R005) are documented in the [LangChain v1 migration guide](https://docs.langchain.com/oss/python/migrate/langchain-v1).
+
 ## Guiding principles
 
 - **Deterministic first:** Prefer predictable transformations for unambiguous documented changes.
@@ -95,11 +97,16 @@ Phase 1 does not claim behavioural equivalence or enterprise deployment readines
 
 **Objective:** Introduce controlled LLM assistance for migration scenarios that cannot be safely or practically resolved through deterministic rules alone.
 
-### Current status (Issue #11)
+### Current status
 
-R004 currently supports the narrow `pre_model_hook` → `@before_model` migration slice. The deterministic path and opt-in `LLM_ASSISTED` proposal path are implemented; the LLM supplies a validated proposal contract, while the repository applies fixed allowlisted LibCST edits. Focused tests cover valid and invalid proposals, missing or failing providers, fixture migration, syntax parsing, and integration through validation, diff, review, and reporting.
+Two of the four ADR-002 scenarios have a first slice:
 
-A three-run R004 smoke execution has been observed with `LLM_ASSISTED` selected: all three runs passed, preserved source Python files, verified reports, approved five files per run, and produced idempotency comparisons for Run 1 → 2 and Run 2 → 3. This is baseline run evidence, not yet the committed automated smoke-test contract. Issue [#11](https://github.com/nipundavid/langgraph-migration-agent/issues/11) remains open; its acceptance criteria for automated three-run coverage, provider invocation/skip provenance, error and rejection assertions, and CI verification are pending. Strategy selection alone does not prove a provider call occurred.
+- **R004,** `pre_model_hook` → `@before_model`: deterministic and opt-in `LLM_ASSISTED` routes. The model returns a validated proposal and the repository applies fixed LibCST edits.
+- **R005,** `post_model_hook` → `@after_model`: deterministic under both strategies.
+
+Both leave the hook function unchanged and register a wrapper around it (ADR-002, section 10.10). Unsupported shapes are flagged, and known gaps are recorded in `UNACCOUNTED_EDGE_CASES.md`.
+
+For Issue [#11](https://github.com/nipundavid/langgraph-migration-agent/issues/11), automated three-run coverage with a fake provider, provider call/skip records, and rejection and error assertions are in place. CI is not configured, so CI verification is pending. The fake-provider tests do not show how a real model behaves; the wrapper proposal (schema 2.0) still needs a live smoke run.
 
 ### Core scope
 
@@ -219,9 +226,11 @@ The order is intentional: complete the core engineering objectives of a phase be
 
 ## Immediate next milestone
 
-Complete Issue #11 by committing the R004 LLM-assisted smoke-test lifecycle as automated, auditable coverage: three runs; source preservation; report integrity; approvals, rejections, errors, and diagnostics; idempotency diffs for both consecutive run pairs; and explicit provider invocation versus skip reason. Run the relevant tests locally and in CI before marking acceptance criteria complete. Keep the observed three-run result recorded as baseline evidence until those criteria are implemented and verified.
+1. Run one `LLM_ASSISTED` smoke test against the real model with proposal schema 2.0, and check the migrated output against the installed packages.
+2. Set up CI and verify the Issue #11 acceptance criteria.
+3. Continue Phase 2 core work: labelled R004 evaluation cases, proposal, validation and review provenance in reports, and bounded, observable retry for eligible proposal failures.
 
-After Issue #11, continue Phase 2 core work: add bounded, observable retry/correction for eligible proposal failures and persist proposal, validation, and review provenance in reports. Expand the supported hook contract only when semantics are documented and tested. The other three Phase 2 scenarios remain unimplemented. Do not begin the three additional Phase 2 rules until the Phase 2 core exit criteria are met.
+The callable `prompt` and HITL scenarios remain unimplemented. Do not begin the three additional Phase 2 rules until the Phase 2 core exit criteria are met.
 
 ## Project change-control note
 
