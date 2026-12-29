@@ -15,7 +15,6 @@ from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.reporting.migration_reporter import MigrationReporter
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
-from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 from test_llm_integration import SOURCE, MockProvider, proposal_for
 
@@ -93,7 +92,7 @@ def test_report_keeps_record_across_resume(tmp_path):
         engine = MigrationEngine(provider, ExecutionStrategy.LLM_ASSISTED)
         return MigrationCoordinator(
             DirectoryScanner(), OutputManager(), FileProcessor(engine, SyntaxValidator()),
-            DiffGenerator(), HumanReviewer(), ApprovedOutputManager(), MigrationReporter(),
+            DiffGenerator(), ApprovedOutputManager(), MigrationReporter(),
         )
 
     coordinator(MockProvider(proposal_for())).migrate(source, candidate, approved)

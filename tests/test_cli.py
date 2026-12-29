@@ -15,7 +15,7 @@ from langgraph_migration_agent.migration.migration_contracts import ExecutionStr
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.reporting.migration_reporter import MigrationReporter
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
-from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
+from langgraph_migration_agent.smoke_test import _python_source_diff
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 import langgraph_migration_agent.cli as cli_module
 
@@ -104,7 +104,6 @@ def test_cli_runs_migration_reviews_candidate_and_writes_report(tmp_path, monkey
             MigrationEngine(strategy=ExecutionStrategy.DIRECT), SyntaxValidator()
         ),
         diff_generator=DiffGenerator(),
-        human_reviewer=HumanReviewer(),
         approved_output_manager=ApprovedOutputManager(),
         migration_reporter=MigrationReporter(),
     )
@@ -169,7 +168,6 @@ def test_smoke_test_reviews_twice_and_reports_idempotency_diff(tmp_path, monkeyp
                 SyntaxValidator(),
             ),
             diff_generator=DiffGenerator(),
-            human_reviewer=HumanReviewer(),
             approved_output_manager=ApprovedOutputManager(),
             migration_reporter=MigrationReporter(),
         )
@@ -216,15 +214,15 @@ def test_smoke_test_reviews_twice_and_reports_idempotency_diff(tmp_path, monkeyp
             "from_run": 1,
             "to_run": 2,
             "passed": True,
-            "diff_path": str(output_root / "idempotency.diff"),
+            "diff_path": str(output_root / "run-1-to-2.diff"),
         }
     ]
-    assert (output_root / "first-run-candidates" / "agent.py").exists()
-    assert not (output_root / "first-run-approved" / "agent.py").exists()
-    assert (output_root / "idempotency-rerun-approved" / "agent.py").exists()
-    assert (output_root / "idempotency.diff").read_text(encoding="utf-8") == ""
-    assert (output_root / "first-run-candidates" / "migration_report.json").exists()
-    assert (output_root / "idempotency-rerun-candidates" / "migration_report.json").exists()
+    assert (output_root / "run-1-candidates" / "agent.py").exists()
+    assert not (output_root / "run-1-approved" / "agent.py").exists()
+    assert (output_root / "run-2-approved" / "agent.py").exists()
+    assert (output_root / "run-1-to-2.diff").read_text(encoding="utf-8") == ""
+    assert (output_root / "run-1-candidates" / "migration_report.json").exists()
+    assert (output_root / "run-2-candidates" / "migration_report.json").exists()
 
 
 def test_smoke_test_runs_requested_number_of_migrations(tmp_path, monkeypatch):
@@ -247,7 +245,6 @@ def test_smoke_test_runs_requested_number_of_migrations(tmp_path, monkeypatch):
                 SyntaxValidator(),
             ),
             diff_generator=DiffGenerator(),
-            human_reviewer=HumanReviewer(),
             approved_output_manager=ApprovedOutputManager(),
             migration_reporter=MigrationReporter(),
         )
@@ -277,8 +274,8 @@ def test_smoke_test_runs_requested_number_of_migrations(tmp_path, monkeypatch):
     assert summary["run_count"] == 3
     assert [run["run_number"] for run in summary["runs"]] == [1, 2, 3]
     assert [check["passed"] for check in summary["idempotency_checks"]] == [True, True]
-    assert (output_root / "idempotency-rerun-3-candidates" / "migration_report.json").exists()
-    assert (output_root / "idempotency-rerun-3.diff").read_text(encoding="utf-8") == ""
+    assert (output_root / "run-3-candidates" / "migration_report.json").exists()
+    assert (output_root / "run-2-to-3.diff").read_text(encoding="utf-8") == ""
 
 
 def test_python_source_diff_shows_changed_and_missing_files(tmp_path):
@@ -291,11 +288,11 @@ def test_python_source_diff_shows_changed_and_missing_files(tmp_path):
     (first / "removed.py").write_text("legacy()\n", encoding="utf-8")
     (rerun / "added.py").write_text("new()\n", encoding="utf-8")
 
-    diff = cli_module._python_source_diff(first, rerun)
+    diff = _python_source_diff(first, rerun, "run-2", "run-3")
 
-    assert "--- first-run/agent.py" in diff
-    assert "+++ idempotency-rerun/agent.py" in diff
+    assert "--- run-2/agent.py" in diff
+    assert "+++ run-3/agent.py" in diff
     assert "-value = 1" in diff
     assert "+value = 2" in diff
-    assert "Missing from idempotency rerun: removed.py" in diff
-    assert "Only in idempotency rerun: added.py" in diff
+    assert "Missing from run-3: removed.py" in diff
+    assert "Only in run-3: added.py" in diff

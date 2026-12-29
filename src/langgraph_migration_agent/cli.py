@@ -1,8 +1,5 @@
 """Command-line interface for the LangGraph migration agent."""
 
-import difflib
-import hashlib
-import json
 import logging
 from pathlib import Path
 from uuid import uuid4
@@ -21,7 +18,7 @@ from langgraph_migration_agent.migration.migration_run_result import MigrationRu
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.reporting.migration_reporter import MigrationReporter
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
-from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
+from langgraph_migration_agent.smoke_test import run_smoke_test
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 
 app = typer.Typer(
@@ -49,7 +46,6 @@ def build_coordinator(
         output_manager=OutputManager(),
         file_processor=FileProcessor(migration_engine, syntax_validator),
         diff_generator=DiffGenerator(),
-        human_reviewer=HumanReviewer(),
         approved_output_manager=ApprovedOutputManager(),
         migration_reporter=MigrationReporter(),
     )
@@ -78,112 +74,6 @@ def _review_pending(
                 break
             typer.echo("Invalid input. Please enter y or n.")
     return coordinator.resume(result.candidate_path, decisions)
-
-
-def _snapshot_python_files(input_path: Path) -> dict[str, str]:
-    return {
-        path.relative_to(input_path).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in sorted(input_path.rglob("*.py"))
-    }
-
-
-def _python_source_diff(first_path: Path, rerun_path: Path) -> str:
-    def sources(path: Path) -> dict[str, str]:
-        return {
-            file.relative_to(path).as_posix(): file.read_text(encoding="utf-8")
-            for file in path.rglob("*.py")
-        }
-
-    first, rerun = sources(first_path), sources(rerun_path)
-    chunks: list[str] = []
-    for relative_path in sorted(first.keys() | rerun.keys()):
-        before, after = first.get(relative_path), rerun.get(relative_path)
-        if before == after:
-            continue
-        if before is None:
-            chunks.append(f"Only in idempotency rerun: {relative_path}\n")
-        elif after is None:
-            chunks.append(f"Missing from idempotency rerun: {relative_path}\n")
-        else:
-            chunks.extend(
-                difflib.unified_diff(
-                    before.splitlines(keepends=True),
-                    after.splitlines(keepends=True),
-                    fromfile=f"first-run/{relative_path}",
-                    tofile=f"idempotency-rerun/{relative_path}",
-                )
-            )
-    return "".join(chunks)
-
-
-def _report_issues(
-    candidate_path: Path,
-    input_path: Path,
-    result: MigrationRunResult,
-) -> list[str]:
-    report_path = candidate_path / "migration_report.json"
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    expected = {
-        "input_path": str(input_path),
-        "output_path": str(candidate_path),
-        "processed_files": [path.as_posix() for path in result.processed_files],
-        "manual_review": {
-            path.as_posix(): diagnostics
-            for path, diagnostics in result.manual_review.items()
-        },
-        "errors": {
-            path.as_posix(): error for path, error in result.errors.items()
-        },
-        "approved_files": [path.as_posix() for path in result.approved_files],
-        "rejected_files": [path.as_posix() for path in result.rejected_files],
-        "provider_records": {
-            path.as_posix(): record
-            for path, record in result.provider_records.items()
-        },
-        "total_files": len(result.processed_files) + len(result.errors),
-        "processed_count": len(result.processed_files),
-        "manual_review_count": len(result.manual_review),
-        "failed_count": len(result.errors),
-        "approved_count": len(result.approved_files),
-        "rejected_count": len(result.rejected_files),
-        "status": (
-            "completed_with_issues"
-            if result.manual_review or result.errors
-            else "completed"
-        ),
-    }
-    return [
-        key for key, value in expected.items()
-        if report.get(key) != value
-    ]
-
-
-def _smoke_run_summary(
-    run_number: int,
-    input_path: Path,
-    candidate_path: Path,
-    approved_path: Path,
-    result: MigrationRunResult,
-    report_issues: list[str],
-    diff_path: Path | None = None,
-) -> dict[str, object]:
-    summary: dict[str, object] = {
-        "run_number": run_number,
-        "input_path": str(input_path),
-        "candidate_path": str(candidate_path),
-        "approved_output_path": str(approved_path),
-        "processed_count": len(result.processed_files),
-        "approved_files": [path.as_posix() for path in result.approved_files],
-        "rejected_files": [path.as_posix() for path in result.rejected_files],
-        "errors": {
-            path.as_posix(): error for path, error in result.errors.items()
-        },
-        "report_path": str(candidate_path / "migration_report.json"),
-        "report_issues": report_issues,
-    }
-    if diff_path is not None:
-        summary["diff_path"] = str(diff_path)
-    return summary
 
 
 def _print_run_summary(result: MigrationRunResult) -> None:
@@ -221,10 +111,6 @@ def migrate(
     ),
 ) -> None:
     """Migrate a project, review each candidate file, and write approved files."""
-    if not input_path.is_dir():
-        typer.secho("Input path must be a directory.", fg=typer.colors.RED, err=True)
-        raise typer.Exit(code=2)
-
     try:
         effective_strategy = strategy or load_settings().strategy
         typer.echo(f"Migration strategy: {effective_strategy.value}")
@@ -292,142 +178,37 @@ def smoke_test(
         )
         raise typer.Exit(code=2)
 
+    def migrate_once(source: Path, candidate: Path, approved: Path) -> MigrationRunResult:
+        coordinator = build_coordinator(strategy)
+        result = coordinator.migrate(
+            source, output_path=candidate, approved_output_path=approved
+        )
+        result = _review_pending(coordinator, result)
+        _print_run_summary(result)
+        return result
+
     try:
         effective_strategy = strategy or load_settings().strategy
         typer.echo(f"Migration strategy: {effective_strategy.value}")
-        source_before = _snapshot_python_files(input_path)
-        output_root.mkdir(parents=True, exist_ok=False)
-
-        first_candidate = output_root / "first-run-candidates"
-        first_approved = output_root / "first-run-approved"
-        first_coordinator = build_coordinator(strategy)
-        first_result = first_coordinator.migrate(
-            input_path,
-            output_path=first_candidate,
-            approved_output_path=first_approved,
+        outcome = run_smoke_test(
+            input_path, output_root, runs, effective_strategy.value, migrate_once
         )
-        first_result = _review_pending(first_coordinator, first_result)
-        _print_run_summary(first_result)
-        if first_result.candidate_path is None:
-            raise RuntimeError("First migration run has no candidate output path.")
-        first_report_issues = _report_issues(
-            first_candidate,
-            input_path,
-            first_result,
-        )
-        run_results = [first_result]
-        run_records = [
-            _smoke_run_summary(
-                1,
-                input_path,
-                first_candidate,
-                first_approved,
-                first_result,
-                first_report_issues,
-            )
-        ]
-        report_issues_by_run = {1: first_report_issues}
-        idempotency_checks = []
-        diffs_to_print = []
-        previous_candidate = first_candidate
-
-        for run_number in range(2, runs + 1):
-            run_input = previous_candidate
-            run_name = (
-                "idempotency-rerun"
-                if run_number == 2
-                else f"idempotency-rerun-{run_number}"
-            )
-            candidate_path = output_root / f"{run_name}-candidates"
-            approved_path = output_root / f"{run_name}-approved"
-            coordinator = build_coordinator(strategy)
-            result = coordinator.migrate(
-                run_input,
-                output_path=candidate_path,
-                approved_output_path=approved_path,
-            )
-            result = _review_pending(coordinator, result)
-            _print_run_summary(result)
-            if result.candidate_path is None:
-                raise RuntimeError(
-                    f"Migration run {run_number} has no candidate output path."
-                )
-
-            report_issues = _report_issues(
-                candidate_path,
-                run_input,
-                result,
-            )
-            diff = _python_source_diff(previous_candidate, candidate_path)
-            diff_path = output_root / (
-                "idempotency.diff"
-                if run_number == 2
-                else f"{run_name}.diff"
-            )
-            diff_path.write_text(diff, encoding="utf-8")
-            check_passed = (
-                not diff
-                and not run_results[-1].errors
-                and not result.errors
-            )
-            idempotency_checks.append(
-                {
-                    "from_run": run_number - 1,
-                    "to_run": run_number,
-                    "passed": check_passed,
-                    "diff_path": str(diff_path),
-                }
-            )
-            diffs_to_print.append((run_number - 1, run_number, diff, diff_path))
-            report_issues_by_run[run_number] = report_issues
-            run_records.append(
-                _smoke_run_summary(
-                    run_number,
-                    run_input,
-                    candidate_path,
-                    approved_path,
-                    result,
-                    report_issues,
-                    diff_path,
-                )
-            )
-            run_results.append(result)
-            previous_candidate = candidate_path
-
-        source_preserved = source_before == _snapshot_python_files(input_path)
-        idempotent = all(check["passed"] for check in idempotency_checks)
-        reports_verified = all(not issues for issues in report_issues_by_run.values())
-        passed = source_preserved and idempotent and reports_verified
-
-        summary = {
-            "status": "passed" if passed else "failed",
-            "source_path": str(input_path),
-            "strategy": effective_strategy.value,
-            "run_count": runs,
-            "source_python_files_preserved": source_preserved,
-            "reports_verified": reports_verified,
-            "idempotent": idempotent,
-            "report_issues": report_issues_by_run,
-            "runs": run_records,
-            "idempotency_checks": idempotency_checks,
-        }
-        summary_path = output_root / "summary.json"
-        summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     except (RuntimeError, ValueError, OSError) as exc:
         typer.secho(f"Smoke test failed: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
 
-    for from_run, to_run, diff, diff_path in diffs_to_print:
+    for from_run, to_run, diff, diff_path in outcome.diffs:
         typer.echo(f"\nIdempotency diff (run {from_run} -> run {to_run}):")
         typer.echo(diff if diff else "No Python source differences.")
         typer.echo(f"Diff: {diff_path}")
-    typer.echo(f"Source preservation: {'PASS' if source_preserved else 'FAIL'}")
-    typer.echo(f"Report verification: {'PASS' if reports_verified else 'FAIL'}")
-    typer.echo(f"Idempotency: {'PASS' if idempotent else 'FAIL'}")
-    typer.echo(f"Smoke test status: {'PASS' if passed else 'FAIL'}")
-    typer.echo(f"Summary: {summary_path}")
-    if not passed:
+    typer.echo(f"Source preservation: {'PASS' if outcome.source_preserved else 'FAIL'}")
+    typer.echo(f"Report verification: {'PASS' if outcome.reports_verified else 'FAIL'}")
+    typer.echo(f"Idempotency: {'PASS' if outcome.idempotent else 'FAIL'}")
+    typer.echo(f"Smoke test status: {'PASS' if outcome.passed else 'FAIL'}")
+    typer.echo(f"Summary: {outcome.summary_path}")
+    if not outcome.passed:
         raise typer.Exit(code=1)
+
 
 @app.callback()
 def main():

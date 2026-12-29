@@ -1,10 +1,6 @@
 from pathlib import Path
 from dataclasses import dataclass, field
 
-from langgraph_migration_agent.reviewing.file_review_decision import (
-    FileReviewDecision,
-)
-
 
 @dataclass
 class MigrationRunResult:
@@ -13,7 +9,6 @@ class MigrationRunResult:
     errors: dict[Path, str]
 
     # Human review outcomes
-    review_decisions: list[FileReviewDecision] = field(default_factory=list)
     approved_files: list[Path] = field(default_factory=list)
     rejected_files: list[Path] = field(default_factory=list)
     pending_reviews: dict[Path, str] = field(default_factory=dict)
