@@ -1,7 +1,15 @@
+"""LangGraph workflow for the migration: scan, then one task per file.
+
+The graph only orchestrates. The migration work stays in the existing classes.
+Review and approval are not part of the graph yet.
+"""
+
+import operator
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, Annotated
 
 from langgraph.graph import StateGraph, START, END
+from langgraph.types import Send
 from langgraph.graph.state import CompiledStateGraph
 
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
@@ -12,14 +20,18 @@ from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 
 class MigrationState(TypedDict):
+    """Data shared by the whole run. Paths are kept as plain strings."""
+
     input_path: str
     output_path: str
     files: list[str]
-    processed: list[str]
-    errors: dict[str, str]
+    # Parallel tasks write these two, so each needs a reducer to combine results.
+    processed: Annotated[list[str], operator.add]
+    errors: Annotated[dict[str, str], operator.or_]
 
 
 def scan(state: MigrationState) -> dict:
+    """Create a fresh output folder and list the project's Python files."""
     input_path = Path(state["input_path"])
 
     OutputManager().prepare(input_path, Path(state["output_path"]))
@@ -27,34 +39,46 @@ def scan(state: MigrationState) -> dict:
 
     return {"files": [path.as_posix() for path in files]}
 
-def process_files(state: MigrationState) -> dict:
-    input_path = Path(state["input_path"])
-    output_path = Path(state["output_path"])
+def process_file(task: dict) -> dict:
+    """Migrate one file. ``task`` is the package built by ``dispatch_files``."""
+    input_path = Path(task["input_path"])
+    output_path = Path(task["output_path"])
+    name = task["name"]
+
     file_processor = FileProcessor(
+        # DIRECT: deterministic rules only, no LLM calls.
         MigrationEngine(strategy=ExecutionStrategy.DIRECT),
         SyntaxValidator(),
     )
+    try:
+        file_processor.process(input_path / name, output_path / name)
+    except Exception as exc:
+        # Return instead of raising: a raise would stop the whole run.
+        return {"errors": {name: f"{type(exc).__name__}: {exc}"}}
 
-    processed: list[str] = []
-    errors: dict[str, str] = {}
-    for name in state["files"]:
-        try:
-            file_processor.process(input_path / name, output_path / name)
-            processed.append(name)
-        except Exception as exc:
-            errors[name] = f"{type(exc).__name__}: {exc}"
+    return {"processed": [name]}
 
-    return {"processed": processed, "errors": errors}
-
+def dispatch_files(state: MigrationState):
+    """Start one ``process_file`` task for each file found by ``scan``."""
+    return [
+        Send("process_file", {
+            "input_path": state["input_path"],
+            "output_path": state["output_path"],
+            "name": name,
+        })
+        for name in state["files"]
+    ]
 
 def create_migration_graph() -> CompiledStateGraph:
     builder = StateGraph(MigrationState)
 
     builder.add_node("scan", scan)
-    builder.add_node("process_files", process_files)
+    builder.add_node("process_file", process_file)
 
     builder.add_edge(START, "scan")
-    builder.add_edge("scan", "process_files")
-    builder.add_edge("process_files", END)
+    builder.add_conditional_edges("scan", dispatch_files, ["process_file"])
+    builder.add_edge("process_file", END)
 
-    return builder.compile()
+    graph = builder.compile()
+
+    return graph
