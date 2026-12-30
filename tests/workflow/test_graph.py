@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+from langgraph.types import Command
+
 from langgraph_migration_agent.workflow.graph import create_migration_graph, process_file
 
 GOOD = (
@@ -135,3 +137,34 @@ def test_process_file_returns_errors_instead_of_raising_for_a_broken_file(tmp_pa
     # Assert: only errors comes back, for this file
     assert list(update) == ["errors"]
     assert list(update["errors"]) == ["broken.py"]
+
+
+def test_review_pauses_for_each_file_and_records_only_real_decisions(tmp_path):
+    # Arrange: two files to review
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "first.py").write_text(LEGACY, encoding="utf-8")
+    (source / "second.py").write_text(LEGACY, encoding="utf-8")
+    # One graph for every call: its memory holds the paused run
+    graph = create_migration_graph()
+    config = {"configurable": {"thread_id": uuid4().hex}}
+
+    # Act and assert: run until the first pause
+    result = graph.invoke(
+        {"input_path": str(source), "output_path": str(tmp_path / "output")}, config
+    )
+    first = result["__interrupt__"][0].value["file"]
+
+    # A string is not a decision: the same file is asked about again
+    result = graph.invoke(Command(resume="n"), config)
+    assert result["__interrupt__"][0].value["file"] == first
+
+    result = graph.invoke(Command(resume=False), config)
+    second = result["__interrupt__"][0].value["file"]
+    assert second != first
+
+    result = graph.invoke(Command(resume=True), config)
+
+    # Assert: finished, with each answer recorded against its own file
+    assert "__interrupt__" not in result
+    assert result["decisions"] == {first: False, second: True}

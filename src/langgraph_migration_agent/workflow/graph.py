@@ -1,15 +1,21 @@
-"""LangGraph workflow for the migration: scan, one task per file, then diffs.
+"""LangGraph workflow for the migration: scan, migrate, diff, human review.
+
+scan -> process_file (one task per file) -> prepare_review -> human_review
 
 The graph only orchestrates. The migration work stays in the existing classes.
-Review and approval are not part of the graph yet.
+Review decisions are recorded, but nothing is copied to approved output yet,
+and no report is written.
+
+Log messages carry file names and counts only, never source code or diffs.
 """
 
+import logging
 import operator
 from pathlib import Path
 from typing import TypedDict, Annotated
 
 from langgraph.graph import StateGraph, START, END
-from langgraph.types import Send
+from langgraph.types import Send, interrupt
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -20,6 +26,8 @@ from langgraph_migration_agent.migration.migration_contracts import ExecutionStr
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
+
+logger = logging.getLogger(__name__)
 
 class MigrationState(TypedDict):
     """Data shared by the whole run. Paths are kept as plain strings."""
@@ -34,6 +42,8 @@ class MigrationState(TypedDict):
     manual_review: Annotated[dict[str, list[str]], operator.or_]
     # Written once by ``prepare_review``, so no reducer is needed.
     diffs: dict[str, str]
+    # True means approved, False rejected. Written once by ``human_review``.
+    decisions: dict[str, bool]
 
 class DispatchFilesData(TypedDict):
     """Data passed to the process_file function."""
@@ -63,6 +73,10 @@ class FileUpdate(TypedDict, total=False):
     errors: dict[str, str]
     manual_review: dict[str, list[str]]
 
+class ReviewUpdate(TypedDict):
+    """What ``human_review`` adds to the state."""
+
+    decisions: dict[str, bool]
 
 def scan(state: MigrationState) -> ScanUpdate:
     """Create a fresh output folder and list the project's Python files."""
@@ -70,6 +84,7 @@ def scan(state: MigrationState) -> ScanUpdate:
 
     OutputManager().prepare(input_path, Path(state["output_path"]))
     files = DirectoryScanner().scan(input_path)
+    logger.info("Found %d Python file(s)", len(files))
 
     return {"files": [path.as_posix() for path in files]}
 
@@ -88,15 +103,19 @@ def process_file(task: DispatchFilesData) -> FileUpdate:
         outcome = file_processor.process(input_path / name, output_path / name)
     except Exception as exc:
         # Return instead of raising: a raise would stop the whole run.
+        # Only the error type is logged, because messages can quote source code.
+        logger.warning("Failed to migrate %s (%s)", name, type(exc).__name__)
         return {"errors": {name: f"{type(exc).__name__}: {exc}"}}
 
     update: FileUpdate = {"processed": [name]}
     # Only flagged files appear, as in MigrationCoordinator.
     if outcome.diagnostics:
         update["manual_review"] = {name: outcome.diagnostics}
+        logger.warning("%s needs manual review", name)
+    logger.info("Processed %s", name)
     return update
 
-def dispatch_files(state: MigrationState):
+def dispatch_files(state: MigrationState) -> list[Send]:
     """Start one ``process_file`` task for each file found by ``scan``."""
     return [
         Send("process_file", {
@@ -122,14 +141,38 @@ def prepare_review(state: MigrationState) -> PreviewUpdate:
             original_path=Path(name),
             migrated_path=Path(name),
         )
+    logger.info("Prepared %d diff(s) for review", len(diffs))
     return {"diffs": diffs}
 
+def human_review(state: MigrationState) -> ReviewUpdate:
+    """Pause for a human to approve or reject each migrated file, one at a time.
+
+    Resume once per file with ``True`` or ``False``.
+    """
+    decisions: dict[str, bool] = {}
+    for name, diff in state["diffs"].items():
+        # Data only: the caller decides how to word the question.
+        payload = {"file": name, "diff": diff}
+        decision = interrupt(payload)
+        # Ask again for anything but a real bool. Raising would leave the run
+        # stuck, and a string such as "n" would count as approval.
+        while not isinstance(decision, bool):
+            decision = interrupt(payload)
+        decisions[name] = decision
+    # Logged after the loop: code before a pause runs again on every resume.
+    approved = sum(decisions.values())
+    logger.info("Review finished: %d approved, %d rejected", approved, len(decisions) - approved)
+    return {"decisions": decisions}
+
+
 def create_migration_graph() -> CompiledStateGraph:
+    """Build and compile the workflow. Each call has its own checkpoint memory."""
     builder = StateGraph(MigrationState)
 
     builder.add_node("scan", scan)
     builder.add_node("process_file", process_file)
     builder.add_node("prepare_review", prepare_review)
+    builder.add_node("human_review", human_review)
 
     builder.add_edge(START, "scan")
     builder.add_conditional_edges(
@@ -138,7 +181,8 @@ def create_migration_graph() -> CompiledStateGraph:
         path_map=["process_file"],
     )
     builder.add_edge("process_file", "prepare_review")
-    builder.add_edge("prepare_review", END)
+    builder.add_edge("prepare_review", "human_review")
+    builder.add_edge("human_review", END)
 
     # Needed to pause for review. In memory only, so a paused run is lost on exit;
     # every invoke must pass a thread_id.
