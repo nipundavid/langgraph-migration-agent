@@ -80,7 +80,7 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 
 ## LangGraph workflow
 
-`scan` → one `process_file` task per file (`Send`) → `prepare_review` → `human_review` → end.
+`scan` → one `process_file` task per file (`Send`) → `prepare_review` → `human_review` → `approve` → `report` → end.
 
 - Nodes only orchestrate: they call the existing classes and do not copy their logic.
 - Keys written by parallel tasks (`processed`, `errors`, `manual_review`) need a reducer; keys written by one node do not.
@@ -89,7 +89,9 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 - A resumed node runs again from the top, so keep side effects (including logging) out of the code before an `interrupt()`.
 - The checkpointer is `InMemorySaver`: every `invoke` needs a `thread_id`, and a paused run is lost when the process exits.
 - `scan` refuses an `approved_output_path` that overlaps the input.
-- Not built yet: copying approved files, the report, disk checkpoints (#20), tracing (#21) and CLI wiring. `migration_coordinator.py` remains the only path that writes approved output.
+- `approve` copies only approved files, through `ApprovedOutputManager`, so the approved folder must be fresh or empty.
+- `report` runs last and writes `migration_report.json` to the candidate directory through `MigrationReporter`. Its `provider_records` is always empty: `process_file` does not keep them yet.
+- Not built yet: disk checkpoints (#20), tracing (#21) and CLI wiring. The CLI still runs `migration_coordinator.py`.
 - Log file names, counts and error types only; never source code, diffs or error messages.
 
 ## Invariants

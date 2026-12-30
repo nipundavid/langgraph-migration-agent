@@ -226,6 +226,8 @@ flowchart LR
     scan -. one task per file .-> process_file
     process_file --> prepare_review
     prepare_review --> human_review
+    human_review --> approve
+    approve --> report
 ```
 
 | Node | Does |
@@ -234,10 +236,12 @@ flowchart LR
 | `process_file` | Migrates one file; a failure is recorded without stopping the others. `DIRECT` strategy only |
 | `prepare_review` | Creates a diff for each migrated file |
 | `human_review` | Pauses once per file and records `True` (approve) or `False` (reject) |
+| `approve` | Copies only approved files to the approved folder, which must be fresh or empty |
+| `report` | Writes `migration_report.json` to the candidate folder |
 
 A run is started with `input_path`, `output_path` and `approved_output_path`, plus a `thread_id` in the config. At each pause the graph returns the file name and its diff under `__interrupt__`; resume with `Command(resume=True)` or `Command(resume=False)`. See [`tests/workflow/test_graph.py`](tests/workflow/test_graph.py) for a complete example.
 
-Not built yet: copying approved files, writing the report, saving checkpoints to disk (a paused run is lost when the process exits), tracing, and CLI integration.
+Not built yet: saving checkpoints to disk (a paused run is lost when the process exits), tracing, and CLI integration. The graph's report does not yet include `provider_records`.
 
 To write the graph diagram to `migration_graph.mmd`:
 
