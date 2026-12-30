@@ -29,6 +29,11 @@ class MigrationState(TypedDict):
     processed: Annotated[list[str], operator.add]
     errors: Annotated[dict[str, str], operator.or_]
 
+class DispatchFilesData(TypedDict):
+    """Data passed to the process_file function."""
+    input_path: str
+    output_path: str
+    name: str
 
 def scan(state: MigrationState) -> dict:
     """Create a fresh output folder and list the project's Python files."""
@@ -39,7 +44,7 @@ def scan(state: MigrationState) -> dict:
 
     return {"files": [path.as_posix() for path in files]}
 
-def process_file(task: dict) -> dict:
+def process_file(task: DispatchFilesData) -> dict:
     """Migrate one file. ``task`` is the package built by ``dispatch_files``."""
     input_path = Path(task["input_path"])
     output_path = Path(task["output_path"])
