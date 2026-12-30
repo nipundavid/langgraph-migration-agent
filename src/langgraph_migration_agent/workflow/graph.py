@@ -25,9 +25,11 @@ class MigrationState(TypedDict):
     input_path: str
     output_path: str
     files: list[str]
-    # Parallel tasks write these two, so each needs a reducer to combine results.
+    # Parallel tasks write these three, so each needs a reducer to combine results.
     processed: Annotated[list[str], operator.add]
     errors: Annotated[dict[str, str], operator.or_]
+    # Warnings for a person to act on. A file can be processed and still be here.
+    manual_review: Annotated[dict[str, list[str]], operator.or_]
 
 class DispatchFilesData(TypedDict):
     """Data passed to the process_file function."""
@@ -56,12 +58,16 @@ def process_file(task: DispatchFilesData) -> dict:
         SyntaxValidator(),
     )
     try:
-        file_processor.process(input_path / name, output_path / name)
+        outcome = file_processor.process(input_path / name, output_path / name)
     except Exception as exc:
         # Return instead of raising: a raise would stop the whole run.
         return {"errors": {name: f"{type(exc).__name__}: {exc}"}}
 
-    return {"processed": [name]}
+    update = {"processed": [name]}
+    # Only flagged files appear, as in MigrationCoordinator.
+    if outcome.diagnostics:
+        update["manual_review"] = {name: outcome.diagnostics}
+    return update
 
 def dispatch_files(state: MigrationState):
     """Start one ``process_file`` task for each file found by ``scan``."""
