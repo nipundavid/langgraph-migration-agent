@@ -4,9 +4,9 @@ Guidance for Claude Code when working in this repository.
 
 ## Project
 
-A review-first CLI that migrates pre-1.0 LangGraph Python code to the LangGraph v1 agent API using LibCST. Phase 1 (deterministic R001–R003) is released as `v0.1.0`. Phase 2 is in progress: R004 (`pre_model_hook` → `@before_model`) and R005 (`post_model_hook` → `@after_model`, deterministic) exist. Current milestone is Issue #11, automated three-run smoke coverage for LLM-assisted R004.
+A review-first CLI that migrates pre-1.0 LangGraph Python code to the LangGraph v1 agent API using LibCST. Phase 1 (deterministic R001–R003) is released as `v0.1.0`; `v0.2.0` adds R004 (`pre_model_hook` → `@before_model`) and R005 (`post_model_hook` → `@after_model`, deterministic). Phase 3 (LangGraph orchestration) is in progress; the current milestone is Issue #19, routing and human review. Phase 2 core work (R004 evals, retry, report provenance) is still open: the owner parked it to build the workflow first.
 
-Python 3.13+, `uv`, `libcst`, `typer`, `PyYAML`, `python-dotenv`. No linter, type checker or CI is configured.
+Python 3.13+, `uv`, `libcst`, `langgraph`, `typer`, `PyYAML`, `python-dotenv`. No linter, type checker or CI is configured.
 
 ## Goal
 
@@ -28,11 +28,15 @@ OPENAI_API_KEY=dummy LANGGRAPH_MIGRATION_LLM_BASE_URL=http://127.0.0.1:9 uv run 
 
 # One area or one test (add the same variables)
 uv run pytest tests/migration/
+uv run pytest tests/workflow/
 uv run pytest tests/test_r003_prompt_rename.py -k <name>
 
 # Run the tool (prompts y/n for each file)
 uv run langgraph-migrate migrate <project> --strategy DIRECT
 uv run langgraph-migrate smoke-test <project> --runs 3 --strategy DIRECT
+
+# Write the workflow diagram to migration_graph.mmd
+uv run python src/langgraph_migration_agent/scripts/draw_graph.py
 
 # Optional: check migrated output against real LangChain/LangGraph packages
 cd <migrated-project> && <this-repo>/validate-langgraph.sh .
@@ -65,12 +69,28 @@ Package root: `src/langgraph_migration_agent/`
 | `analysis/import_analyzer.py` | Detects the supported unaliased import |
 | `rules/` | R001–R003 transformers; R004 analysis and transform in `pre_model_hook_migration.py`; R005 in `post_model_hook_migration.py`; message import fixes in `message_imports.py`, run for every M001 file |
 | `validation/`, `reviewing/`, `reporting/` | `ast.parse` check, review decisions and approved output, JSON report |
+| `workflow/graph.py` | LangGraph version of the run lifecycle (in progress, not used by the CLI) |
+| `scripts/draw_graph.py` | Writes the workflow diagram |
 
 Flow per file: parse → `ImportAnalyzer` → R004 analysis on the **original** module → R005 analysis on the original module → R004 edit (direct, or after a validated proposal) → R005 edit → **R001 → R003 → R002** → syntax check → candidate file → diff → human review → approved output.
 
 The order is required: R003 matches the original call name, which R002 then renames. R001–R003 together form the logical unit M001. R004 and R005 run only when M001 applies.
 
 Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`, `ANALYSIS_INCONCLUSIVE`) are separate from the execution strategy (`DIRECT`, `LLM_ASSISTED`). Only `MIGRATION_REQUIRED` is transformed.
+
+## LangGraph workflow
+
+`scan` → one `process_file` task per file (`Send`) → `prepare_review` → `human_review` → end.
+
+- Nodes only orchestrate: they call the existing classes and do not copy their logic.
+- Keys written by parallel tasks (`processed`, `errors`, `manual_review`) need a reducer; keys written by one node do not.
+- `process_file` returns a file's error instead of raising, so one bad file does not stop the run. It is fixed to `DIRECT`.
+- `human_review` interrupts once per file with `{"file", "diff"}`; the caller resumes with `True` or `False`. Anything else asks again. Do not raise on a bad answer: it is saved and replayed, which leaves the run stuck.
+- A resumed node runs again from the top, so keep side effects (including logging) out of the code before an `interrupt()`.
+- The checkpointer is `InMemorySaver`: every `invoke` needs a `thread_id`, and a paused run is lost when the process exits.
+- `scan` refuses an `approved_output_path` that overlaps the input.
+- Not built yet: copying approved files, the report, disk checkpoints (#20), tracing (#21) and CLI wiring. `migration_coordinator.py` remains the only path that writes approved output.
+- Log file names, counts and error types only; never source code, diffs or error messages.
 
 ## Invariants
 

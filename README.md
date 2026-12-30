@@ -2,7 +2,7 @@
 
 A deterministic, review-first migration tool for moving supported pre-1.0 LangGraph Python code to the LangGraph v1 agent API.
 
-**Current status:** Phase 1 is complete. Phase 2 is in progress: R004 covers a narrow `pre_model_hook` to `@before_model` middleware migration with a deterministic transform and an optional, guarded LLM proposal route, and R005 covers a narrow `post_model_hook` to `@after_model` migration deterministically. The callable `prompt` and human-in-the-loop scenarios, bounded retries, full provenance reporting, and enterprise deployment controls are not implemented.
+**Current status:** Phase 1 is complete. Phase 2 is in progress: R004 covers a narrow `pre_model_hook` to `@before_model` middleware migration with a deterministic transform and an optional, guarded LLM proposal route, and R005 covers a narrow `post_model_hook` to `@after_model` migration deterministically. The callable `prompt` and human-in-the-loop migration scenarios, bounded retries, full provenance reporting, and enterprise deployment controls are not implemented. Phase 3, a [LangGraph workflow](#langgraph-workflow-in-progress) for orchestrating a run, has started.
 
 ## What it does
 
@@ -217,6 +217,34 @@ Start with `summary.json`. Then open `run-1-candidates/migration_report.json`:
 | `provider_not_configured` | `LLM_ASSISTED` was selected without a usable provider |
 | `context_error` | The context for the model could not be built |
 
+## LangGraph workflow (in progress)
+
+`src/langgraph_migration_agent/workflow/graph.py` rebuilds the run lifecycle as a LangGraph graph. **The CLI does not use it yet**; `migrate` and `smoke-test` still run through `MigrationCoordinator`.
+
+```mermaid
+flowchart LR
+    scan -. one task per file .-> process_file
+    process_file --> prepare_review
+    prepare_review --> human_review
+```
+
+| Node | Does |
+| --- | --- |
+| `scan` | Checks that the approved folder does not overlap the source, creates the candidate folder and lists Python files |
+| `process_file` | Migrates one file; a failure is recorded without stopping the others. `DIRECT` strategy only |
+| `prepare_review` | Creates a diff for each migrated file |
+| `human_review` | Pauses once per file and records `True` (approve) or `False` (reject) |
+
+A run is started with `input_path`, `output_path` and `approved_output_path`, plus a `thread_id` in the config. At each pause the graph returns the file name and its diff under `__interrupt__`; resume with `Command(resume=True)` or `Command(resume=False)`. See [`tests/workflow/test_graph.py`](tests/workflow/test_graph.py) for a complete example.
+
+Not built yet: copying approved files, writing the report, saving checkpoints to disk (a paused run is lost when the process exits), tracing, and CLI integration.
+
+To write the graph diagram to `migration_graph.mmd`:
+
+```bash
+uv run python src/langgraph_migration_agent/scripts/draw_graph.py
+```
+
 ## Architecture at a glance
 
 The implementation is intentionally layered:
@@ -312,6 +340,10 @@ langgraph-migration-agent/
 │       │   ├── r002_call_rename.py
 │       │   └── r003_prompt_rename.py
 │       ├── validation/
+│       ├── workflow/
+│       │   └── graph.py
+│       ├── scripts/
+│       │   └── draw_graph.py
 │       └── cli.py
 ├── tests/
 │   ├── e2e/
@@ -320,6 +352,7 @@ langgraph-migration-agent/
 │   ├── reporting/
 │   ├── reviewing/
 │   ├── validation/
+│   ├── workflow/
 │   ├── test_cli.py
 │   ├── test_r002_call_rename.py
 │   └── test_r003_prompt_rename.py
@@ -360,6 +393,7 @@ uv run pytest tests/migration/
 uv run pytest tests/reviewing/
 uv run pytest tests/reporting/
 uv run pytest tests/validation/
+uv run pytest tests/workflow/
 uv run pytest tests/e2e/
 ```
 
@@ -392,6 +426,7 @@ Historical baseline: the project owner reported all 56 tests passing after CLI i
 | Syntax validation | `validation/` | Validates transformed Python syntax before writing |
 | Review | `migration/diff_generator.py`, `reviewing/` | Generates diffs, captures decisions, and creates approved output |
 | Reporting | `reporting/` | Builds and writes `migration_report.json` |
+| LangGraph workflow | `workflow/graph.py` | Graph version of the run lifecycle; not yet used by the CLI |
 | Tests | `tests/` | Rule, component, integration, and E2E coverage |
 
 ## Documentation
@@ -409,7 +444,7 @@ Historical baseline: the project owner reported all 56 tests passing after CLI i
 - Import analysis is not scope-aware; a local parameter or declaration shadowing `create_react_agent` can be incorrectly treated as the imported function by R002/R003. This is documented and deferred.
 - Existing target-import detection, duplicate-import prevention, and import merging are deferred.
 - Syntax validation does not establish runtime or behavioural correctness.
-- Phase 2 currently supports only the R004 `pre_model_hook` and R005 `post_model_hook` slices described above. R004 proposal and validation provenance is not fully persisted in the JSON report; retries, the callable `prompt` and human-in-the-loop scenarios, resumable agent orchestration, sandboxing, policy enforcement, and enterprise deployment controls are not implemented.
+- Phase 2 currently supports only the R004 `pre_model_hook` and R005 `post_model_hook` slices described above. R004 proposal and validation provenance is not fully persisted in the JSON report; retries, the callable `prompt` and human-in-the-loop scenarios, resumable agent orchestration (the LangGraph workflow is partial and keeps checkpoints in memory only), sandboxing, policy enforcement, and enterprise deployment controls are not implemented.
 
 See ADR-001 and the roadmap before extending the migration scope.
 
