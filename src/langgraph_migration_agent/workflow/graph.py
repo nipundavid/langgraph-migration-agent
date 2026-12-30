@@ -44,6 +44,8 @@ class MigrationState(TypedDict):
     diffs: dict[str, str]
     # True means approved, False rejected. Written once by ``human_review``.
     decisions: dict[str, bool]
+    # Given by the caller. Approved files are copied here.
+    approved_output_path: str
 
 class DispatchFilesData(TypedDict):
     """Data passed to the process_file function."""
@@ -81,6 +83,14 @@ class ReviewUpdate(TypedDict):
 def scan(state: MigrationState) -> ScanUpdate:
     """Create a fresh output folder and list the project's Python files."""
     input_path = Path(state["input_path"])
+    approved_output_path = Path(state["approved_output_path"])
+    # Refuse overlapping folders before anything is created: approved files must
+    # never be written over the source. ``resolve`` catches "a/../a" and relative paths.
+    input_path, approved_output_path = input_path.resolve(), approved_output_path.resolve()
+    if (input_path == approved_output_path
+            or input_path.is_relative_to(approved_output_path)
+            or approved_output_path.is_relative_to(input_path)):
+        raise ValueError("Approved output must be separate from the input path.")
 
     OutputManager().prepare(input_path, Path(state["output_path"]))
     files = DirectoryScanner().scan(input_path)

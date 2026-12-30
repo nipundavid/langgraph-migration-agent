@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import pytest
 from langgraph.types import Command
 
 from langgraph_migration_agent.workflow.graph import create_migration_graph, process_file
@@ -22,7 +23,8 @@ def test_one_broken_file_does_not_stop_the_others(tmp_path):
     config = {"configurable": {"thread_id": uuid4().hex}}
     # Act: run the graph
     result = create_migration_graph().invoke(
-        {"input_path": str(source), "output_path": str(output)},
+        {"input_path": str(source), "output_path": str(output),
+         "approved_output_path": str(tmp_path / "approved")},
         config
     )
 
@@ -54,7 +56,8 @@ def test_graph_migrates_a_project_without_touching_the_source(tmp_path):
     config = {"configurable": {"thread_id": uuid4().hex}}
     # Act: run the whole graph
     result = create_migration_graph().invoke(
-        {"input_path": str(source), "output_path": str(output)},
+        {"input_path": str(source), "output_path": str(output),
+         "approved_output_path": str(tmp_path / "approved")},
         config
     )
 
@@ -90,7 +93,8 @@ def test_graph_keeps_warnings_for_files_that_need_manual_review(tmp_path):
     config = {"configurable": {"thread_id": uuid4().hex}}
     # Act: run the graph
     result = create_migration_graph().invoke(
-        {"input_path": str(source), "output_path": str(tmp_path / "output")},
+        {"input_path": str(source), "output_path": str(tmp_path / "output"),
+         "approved_output_path": str(tmp_path / "approved")},
         config
     )
 
@@ -151,7 +155,8 @@ def test_review_pauses_for_each_file_and_records_only_real_decisions(tmp_path):
 
     # Act and assert: run until the first pause
     result = graph.invoke(
-        {"input_path": str(source), "output_path": str(tmp_path / "output")}, config
+        {"input_path": str(source), "output_path": str(tmp_path / "output"),
+         "approved_output_path": str(tmp_path / "approved")}, config
     )
     first = result["__interrupt__"][0].value["file"]
 
@@ -168,3 +173,22 @@ def test_review_pauses_for_each_file_and_records_only_real_decisions(tmp_path):
     # Assert: finished, with each answer recorded against its own file
     assert "__interrupt__" not in result
     assert result["decisions"] == {first: False, second: True}
+
+
+@pytest.mark.parametrize("approved", ["project", "project/approved", "."],
+                         ids=["same_folder", "inside_source", "contains_source"])
+def test_graph_refuses_an_approved_folder_that_overlaps_the_source(tmp_path, approved):
+    # Arrange: approved output that would overwrite, or sit inside, the source
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "agent.py").write_text(LEGACY, encoding="utf-8")
+    output = tmp_path / "output"
+    inputs = {"input_path": str(source), "output_path": str(output),
+              "approved_output_path": str(tmp_path / approved)}
+    config = {"configurable": {"thread_id": uuid4().hex}}
+
+    # Act and assert: the run stops before anything is created or changed
+    with pytest.raises(ValueError, match="Approved output"):
+        create_migration_graph().invoke(inputs, config)
+    assert not output.exists()
+    assert (source / "agent.py").read_text(encoding="utf-8") == LEGACY
