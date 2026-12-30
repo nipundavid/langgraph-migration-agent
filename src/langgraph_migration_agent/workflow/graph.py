@@ -87,7 +87,11 @@ def create_migration_graph() -> CompiledStateGraph:
     builder.add_node("process_file", process_file)
 
     builder.add_edge(START, "scan")
-    builder.add_conditional_edges("scan", dispatch_files, ["process_file"])
+    builder.add_conditional_edges(
+        source="scan",
+        path=dispatch_files,
+        path_map=["process_file"],
+    )
     builder.add_edge("process_file", END)
 
     graph = builder.compile()

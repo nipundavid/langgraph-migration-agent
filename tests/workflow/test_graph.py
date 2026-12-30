@@ -1,4 +1,4 @@
-from langgraph_migration_agent.workflow.graph import create_migration_graph
+from langgraph_migration_agent.workflow.graph import create_migration_graph, process_file
 
 
 GOOD = (
@@ -84,3 +84,20 @@ def test_graph_keeps_warnings_for_files_that_need_manual_review(tmp_path):
     assert result["errors"] == {}
     assert list(result["manual_review"]) == ["aliased.py"]
     assert any("manual review" in note for note in result["manual_review"]["aliased.py"])
+
+def test_process_file_reports_only_processed_for_a_clean_file(tmp_path):
+    # Arrange: one file with nothing to migrate or flag
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "clean.py").write_text("X = 1\n", encoding="utf-8")
+    task = {
+        "input_path": str(source),
+        "output_path": str(tmp_path / "output"),
+        "name": "clean.py",
+    }
+
+    # Act: call the node on its own, without the graph
+    update = process_file(task)
+
+    # Assert: exactly this, with no errors and no manual_review
+    assert update == {"processed": ["clean.py"]}
