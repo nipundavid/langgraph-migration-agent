@@ -1,0 +1,62 @@
+from langgraph_migration_agent.workflow.graph import create_migration_graph
+
+
+GOOD = (
+    "from langgraph.prebuilt import create_react_agent\n"
+    'agent = create_react_agent("model", [])\n'
+)
+BROKEN = "def broken(:\n"
+
+
+def test_one_broken_file_does_not_stop_the_others(tmp_path):
+    # Arrange: one good file and one broken file
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "good.py").write_text(GOOD, encoding="utf-8")
+    (source / "broken.py").write_text(BROKEN, encoding="utf-8")
+    output = tmp_path / "output"
+
+    # Act: run the graph
+    result = create_migration_graph().invoke(
+        {"input_path": str(source), "output_path": str(output)}
+    )
+
+    # Assert: the good file was migrated
+    assert result["processed"] == ["good.py"]
+    assert "create_agent(" in (output / "good.py").read_text(encoding="utf-8")
+
+    # Assert: the broken file was recorded, and no output was written for it
+    assert list(result["errors"]) == ["broken.py"]
+    assert not (output / "broken.py").exists()
+
+    # Assert: the originals are unchanged
+    assert (source / "good.py").read_text(encoding="utf-8") == GOOD
+    assert (source / "broken.py").read_text(encoding="utf-8") == BROKEN
+
+
+LEGACY = (
+    "from langgraph.prebuilt import create_react_agent\n"
+    'agent = create_react_agent("model", [], prompt="You are helpful")\n'
+)
+
+def test_graph_migrates_a_project_without_touching_the_source(tmp_path):
+    # Arrange: a tiny legacy project
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "agent.py").write_text(LEGACY, encoding="utf-8")
+    output = tmp_path / "output"
+
+    # Act: run the whole graph
+    result = create_migration_graph().invoke(
+        {"input_path": str(source), "output_path": str(output)}
+    )
+
+    # Assert: the state
+    assert result["errors"] == {}
+    assert result["processed"] == ["agent.py"]
+
+    # Assert: the files on disk
+    migrated = (output / "agent.py").read_text(encoding="utf-8")
+    assert "create_agent(" in migrated
+    assert "system_prompt=" in migrated
+    assert (source / "agent.py").read_text(encoding="utf-8") == LEGACY
