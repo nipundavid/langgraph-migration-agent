@@ -80,7 +80,7 @@ Analysis outcomes (`MIGRATION_REQUIRED`, `NO_MIGRATION_REQUIRED`, `UNSUPPORTED`,
 
 ## LangGraph workflow
 
-`scan` → one `process_file` task per file (`Send`) → `prepare_review` → `human_review` → `approve` → `report` → end.
+`scan` → one `process_file` task per file (`Send`) → `prepare_review` → `human_review` → `approve` → `report` → end. A project with no Python files goes from `scan` straight to `prepare_review`, so it still gets a report.
 
 - Nodes only orchestrate: they call the existing classes and do not copy their logic.
 - Keys written by parallel tasks (`processed`, `errors`, `manual_review`) need a reducer; keys written by one node do not.

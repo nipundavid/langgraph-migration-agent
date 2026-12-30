@@ -176,13 +176,3 @@ def trim(state):
 ```
 
 **Behavior:** not migrated. No alternative name is chosen.
-
-## 8. LangGraph workflow --- Project with no Python files
-
-```text
-empty_project/
-└── README.md     # no *.py files
-```
-
-**Behavior:** the run ends after `scan`, because there is no file to fan out
-to. No approved folder and no `migration_report.json` are created.

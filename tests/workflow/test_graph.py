@@ -203,3 +203,24 @@ def test_graph_refuses_an_approved_folder_that_overlaps_the_source(tmp_path, app
     assert not output.exists()
     assert (source / "agent.py").read_text(encoding="utf-8") == LEGACY
     
+
+
+def test_graph_writes_an_empty_report_for_a_project_without_python_files(tmp_path):
+    # Arrange: a project with nothing to migrate
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "README.md").write_text("no code here", encoding="utf-8")
+    output = tmp_path / "output"
+    config = {"configurable": {"thread_id": uuid4().hex}}
+
+    # Act: run the graph
+    result = create_migration_graph().invoke(
+        {"input_path": str(source), "output_path": str(output),
+         "approved_output_path": str(tmp_path / "approved")},
+        config
+    )
+
+    # Assert: no review to do, and the run still ends with a report
+    assert "__interrupt__" not in result
+    report = json.loads((output / "migration_report.json").read_text(encoding="utf-8"))
+    assert report["total_files"] == 0

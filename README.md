@@ -224,6 +224,7 @@ Start with `summary.json`. Then open `run-1-candidates/migration_report.json`:
 ```mermaid
 flowchart LR
     scan -. one task per file .-> process_file
+    scan -. no Python files .-> prepare_review
     process_file --> prepare_review
     prepare_review --> human_review
     human_review --> approve

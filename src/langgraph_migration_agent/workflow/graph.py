@@ -130,8 +130,11 @@ def process_file(task: DispatchFilesData) -> FileUpdate:
     logger.info("Processed %s", name)
     return update
 
-def dispatch_files(state: MigrationState) -> list[Send]:
+def dispatch_files(state: MigrationState) -> list[Send] | str:
     """Start one ``process_file`` task for each file found by ``scan``."""
+    # With no tasks the run would end here, without a report. Go straight on instead.
+    if not state["files"]:
+        return "prepare_review"
     return [
         Send("process_file", {
             "input_path": state["input_path"],
@@ -229,7 +232,7 @@ def create_migration_graph() -> CompiledStateGraph:
     builder.add_conditional_edges(
         source="scan",
         path=dispatch_files,
-        path_map=["process_file"],
+        path_map=["process_file", "prepare_review"],
     )
     builder.add_edge("process_file", "prepare_review")
     builder.add_edge("prepare_review", "human_review")
