@@ -1,12 +1,13 @@
-from importlib import import_module
 from pathlib import Path
 from typing import TypedDict
 
 from langgraph.graph import StateGraph, START, END
+from langgraph.graph.state import CompiledStateGraph
 
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
 from langgraph_migration_agent.migration.file_processor import FileProcessor
-from langgraph_migration_agent.migration.migration_engine import ExecutionStrategy, MigrationEngine
+from langgraph_migration_agent.migration.migration_contracts import ExecutionStrategy
+from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 
@@ -46,7 +47,7 @@ def process_files(state: MigrationState) -> dict:
     return {"processed": processed, "errors": errors}
 
 
-def create_migration_graph() -> StateGraph[MigrationState]:
+def create_migration_graph() -> CompiledStateGraph:
     builder = StateGraph(MigrationState)
 
     builder.add_node("scan", scan)
