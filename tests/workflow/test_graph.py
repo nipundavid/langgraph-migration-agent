@@ -1,5 +1,6 @@
-from langgraph_migration_agent.workflow.graph import create_migration_graph, process_file
+from uuid import uuid4
 
+from langgraph_migration_agent.workflow.graph import create_migration_graph, process_file
 
 GOOD = (
     "from langgraph.prebuilt import create_react_agent\n"
@@ -16,9 +17,11 @@ def test_one_broken_file_does_not_stop_the_others(tmp_path):
     (source / "broken.py").write_text(BROKEN, encoding="utf-8")
     output = tmp_path / "output"
 
+    config = {"configurable": {"thread_id": uuid4().hex}}
     # Act: run the graph
     result = create_migration_graph().invoke(
-        {"input_path": str(source), "output_path": str(output)}
+        {"input_path": str(source), "output_path": str(output)},
+        config
     )
 
     # Assert: the good file was migrated
@@ -46,9 +49,11 @@ def test_graph_migrates_a_project_without_touching_the_source(tmp_path):
     (source / "agent.py").write_text(LEGACY, encoding="utf-8")
     output = tmp_path / "output"
 
+    config = {"configurable": {"thread_id": uuid4().hex}}
     # Act: run the whole graph
     result = create_migration_graph().invoke(
-        {"input_path": str(source), "output_path": str(output)}
+        {"input_path": str(source), "output_path": str(output)},
+        config
     )
 
     # Assert: the state
@@ -80,9 +85,11 @@ def test_graph_keeps_warnings_for_files_that_need_manual_review(tmp_path):
     (source / "aliased.py").write_text(ALIASED, encoding="utf-8")
     (source / "clean.py").write_text("X = 1\n", encoding="utf-8")
 
+    config = {"configurable": {"thread_id": uuid4().hex}}
     # Act: run the graph
     result = create_migration_graph().invoke(
-        {"input_path": str(source), "output_path": str(tmp_path / "output")}
+        {"input_path": str(source), "output_path": str(tmp_path / "output")},
+        config
     )
 
     # Assert: both files processed, but only the flagged one needs review

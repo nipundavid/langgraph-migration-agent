@@ -11,6 +11,7 @@ from typing import TypedDict, Annotated
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import Send
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.checkpoint.memory import InMemorySaver
 
 from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
@@ -139,6 +140,8 @@ def create_migration_graph() -> CompiledStateGraph:
     builder.add_edge("process_file", "prepare_review")
     builder.add_edge("prepare_review", END)
 
-    graph = builder.compile()
+    # Needed to pause for review. In memory only, so a paused run is lost on exit;
+    # every invoke must pass a thread_id.
+    graph = builder.compile(checkpointer=InMemorySaver())
 
     return graph
