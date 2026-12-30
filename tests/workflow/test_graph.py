@@ -101,3 +101,22 @@ def test_process_file_reports_only_processed_for_a_clean_file(tmp_path):
 
     # Assert: exactly this, with no errors and no manual_review
     assert update == {"processed": ["clean.py"]}
+
+
+def test_process_file_returns_errors_instead_of_raising_for_a_broken_file(tmp_path):
+    # Arrange: one file that cannot be parsed
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "broken.py").write_text(BROKEN, encoding="utf-8")
+    task = {
+        "input_path": str(source),
+        "output_path": str(tmp_path / "output"),
+        "name": "broken.py",
+    }
+
+    # Act: call the node on its own; a raised error would fail the test here
+    update = process_file(task)
+
+    # Assert: only errors comes back, for this file
+    assert list(update) == ["errors"]
+    assert list(update["errors"]) == ["broken.py"]

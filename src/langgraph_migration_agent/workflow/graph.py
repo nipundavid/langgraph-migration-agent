@@ -37,7 +37,25 @@ class DispatchFilesData(TypedDict):
     output_path: str
     name: str
 
-def scan(state: MigrationState) -> dict:
+class ScanUpdate(TypedDict):
+    """What ``scan`` adds to the state."""
+
+    files: list[str]
+
+
+class FileUpdate(TypedDict, total=False):
+    """What ``process_file`` adds to the state.
+
+    Every key is optional: a failed file returns only ``errors``; a successful
+    one returns ``processed``, plus ``manual_review`` if it was flagged.
+    """
+
+    processed: list[str]
+    errors: dict[str, str]
+    manual_review: dict[str, list[str]]
+
+
+def scan(state: MigrationState) -> ScanUpdate:
     """Create a fresh output folder and list the project's Python files."""
     input_path = Path(state["input_path"])
 
@@ -46,7 +64,7 @@ def scan(state: MigrationState) -> dict:
 
     return {"files": [path.as_posix() for path in files]}
 
-def process_file(task: DispatchFilesData) -> dict:
+def process_file(task: DispatchFilesData) -> FileUpdate:
     """Migrate one file. ``task`` is the package built by ``dispatch_files``."""
     input_path = Path(task["input_path"])
     output_path = Path(task["output_path"])
@@ -63,7 +81,7 @@ def process_file(task: DispatchFilesData) -> dict:
         # Return instead of raising: a raise would stop the whole run.
         return {"errors": {name: f"{type(exc).__name__}: {exc}"}}
 
-    update = {"processed": [name]}
+    update: FileUpdate = {"processed": [name]}
     # Only flagged files appear, as in MigrationCoordinator.
     if outcome.diagnostics:
         update["manual_review"] = {name: outcome.diagnostics}
