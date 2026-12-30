@@ -1,4 +1,5 @@
 from uuid import uuid4
+import json
 
 import pytest
 from langgraph.types import Command
@@ -178,6 +179,10 @@ def test_review_pauses_for_each_file_and_records_only_real_decisions(tmp_path):
     # The approved file is the migrated version; the rejected one is not copied.
     assert "create_agent" in (approved / second).read_text(encoding="utf-8")
     assert not (approved / first).exists()
+    # The report matches the answers given during review.
+    report = json.loads((tmp_path / "output" / "migration_report.json").read_text(encoding="utf-8"))
+    assert report["approved_files"] == [second]
+    assert report["rejected_files"] == [first]
 
 
 @pytest.mark.parametrize("approved", ["project", "project/approved", "."],

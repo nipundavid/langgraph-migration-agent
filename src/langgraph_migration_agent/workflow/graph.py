@@ -1,10 +1,11 @@
-"""LangGraph workflow for the migration: scan, migrate, diff, human review.
+"""LangGraph workflow for the migration: scan, migrate, diff, review, approve, report.
 
 scan -> process_file (one task per file) -> prepare_review -> human_review
+-> approve -> report
 
 The graph only orchestrates. The migration work stays in the existing classes.
-Review decisions are recorded, but nothing is copied to approved output yet,
-and no report is written.
+Approved files are copied to the approved folder, then a report is written to
+the candidate folder.
 
 Log messages carry file names and counts only, never source code or diffs.
 """
@@ -28,6 +29,8 @@ from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
 from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
 from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
+from langgraph_migration_agent.migration.migration_run_result import MigrationRunResult
+from langgraph_migration_agent.reporting.migration_reporter import MigrationReporter
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +195,24 @@ def approve(state: MigrationState) -> None:
     )
     logger.info("Approved output ready: %d file(s)", sum(state["decisions"].values()))
 
+def report(state: MigrationState) -> None:
+    """Write migration_report.json into the candidate folder."""
+    decisions = state["decisions"]
+
+    # Put what the graph already knows into the shape the reporter expects.
+    result = MigrationRunResult(
+        processed_files=state["processed"],
+        manual_review=state["manual_review"],
+        errors=state["errors"],
+        approved_files=[name for name, approved in decisions.items() if approved],
+        rejected_files=[name for name, approved in decisions.items() if not approved],
+    )
+
+    output_path = Path(state["output_path"])
+    reporter = MigrationReporter()
+    migration_report = reporter.build(result, Path(state["input_path"]), output_path)
+    reporter.write(migration_report, output_path)
+    logger.info("Report written")
 
 def create_migration_graph() -> CompiledStateGraph:
     """Build and compile the workflow. Each call has its own checkpoint memory."""
@@ -202,6 +223,7 @@ def create_migration_graph() -> CompiledStateGraph:
     builder.add_node("prepare_review", prepare_review)
     builder.add_node("human_review", human_review)
     builder.add_node("approve", approve)
+    builder.add_node("report", report)
 
     builder.add_edge(START, "scan")
     builder.add_conditional_edges(
@@ -212,7 +234,8 @@ def create_migration_graph() -> CompiledStateGraph:
     builder.add_edge("process_file", "prepare_review")
     builder.add_edge("prepare_review", "human_review")
     builder.add_edge("human_review", "approve")
-    builder.add_edge("approve", END)
+    builder.add_edge("approve", "report")
+    builder.add_edge("report", END)
 
     # Needed to pause for review. In memory only, so a paused run is lost on exit;
     # every invoke must pass a thread_id.
