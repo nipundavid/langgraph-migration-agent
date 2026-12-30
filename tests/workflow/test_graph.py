@@ -61,6 +61,12 @@ def test_graph_migrates_a_project_without_touching_the_source(tmp_path):
     assert "system_prompt=" in migrated
     assert (source / "agent.py").read_text(encoding="utf-8") == LEGACY
 
+    # Assert: the diff shows what was removed (-) and what was added (+)
+    assert list(result["diffs"]) == ["agent.py"]
+    diff = result["diffs"]["agent.py"]
+    assert "-from langgraph.prebuilt import create_react_agent" in diff
+    assert "+from langchain.agents import create_agent" in diff
+
 ALIASED = (
     "from langgraph.prebuilt import create_react_agent as make\n"
     'agent = make("model", [])\n'
@@ -84,6 +90,8 @@ def test_graph_keeps_warnings_for_files_that_need_manual_review(tmp_path):
     assert result["errors"] == {}
     assert list(result["manual_review"]) == ["aliased.py"]
     assert any("manual review" in note for note in result["manual_review"]["aliased.py"])
+    # An unchanged file has an empty diff
+    assert result["diffs"]["clean.py"] == ""
 
 def test_process_file_reports_only_processed_for_a_clean_file(tmp_path):
     # Arrange: one file with nothing to migrate or flag

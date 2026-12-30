@@ -1,4 +1,4 @@
-"""LangGraph workflow for the migration: scan, then one task per file.
+"""LangGraph workflow for the migration: scan, one task per file, then diffs.
 
 The graph only orchestrates. The migration work stays in the existing classes.
 Review and approval are not part of the graph yet.
@@ -12,6 +12,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.types import Send
 from langgraph.graph.state import CompiledStateGraph
 
+from langgraph_migration_agent.migration.diff_generator import DiffGenerator
 from langgraph_migration_agent.migration.directory_scanner import DirectoryScanner
 from langgraph_migration_agent.migration.file_processor import FileProcessor
 from langgraph_migration_agent.migration.migration_contracts import ExecutionStrategy
@@ -30,6 +31,8 @@ class MigrationState(TypedDict):
     errors: Annotated[dict[str, str], operator.or_]
     # Warnings for a person to act on. A file can be processed and still be here.
     manual_review: Annotated[dict[str, list[str]], operator.or_]
+    # Written once by ``prepare_review``, so no reducer is needed.
+    diffs: dict[str, str]
 
 class DispatchFilesData(TypedDict):
     """Data passed to the process_file function."""
@@ -41,6 +44,11 @@ class ScanUpdate(TypedDict):
     """What ``scan`` adds to the state."""
 
     files: list[str]
+
+class PreviewUpdate(TypedDict):
+    """What ``prepare_review`` adds to the state."""
+
+    diffs: dict[str, str]
 
 
 class FileUpdate(TypedDict, total=False):
@@ -98,11 +106,29 @@ def dispatch_files(state: MigrationState):
         for name in state["files"]
     ]
 
+def prepare_review(state: MigrationState) -> PreviewUpdate:
+    """Create a diff for each migrated file, ready for human review."""
+    input_path = Path(state["input_path"])
+    output_path = Path(state["output_path"])
+    diff_generator = DiffGenerator()
+
+    diffs: dict[str, str] = {}
+    # Failed files have no migrated copy, so loop over ``processed`` only.
+    for name in state["processed"]:
+        diffs[name] = diff_generator.generate(
+            original_code=(input_path / name).read_text(encoding="utf-8"),
+            migrated_code=(output_path / name).read_text(encoding="utf-8"),
+            original_path=Path(name),
+            migrated_path=Path(name),
+        )
+    return {"diffs": diffs}
+
 def create_migration_graph() -> CompiledStateGraph:
     builder = StateGraph(MigrationState)
 
     builder.add_node("scan", scan)
     builder.add_node("process_file", process_file)
+    builder.add_node("prepare_review", prepare_review)
 
     builder.add_edge(START, "scan")
     builder.add_conditional_edges(
@@ -110,7 +136,8 @@ def create_migration_graph() -> CompiledStateGraph:
         path=dispatch_files,
         path_map=["process_file"],
     )
-    builder.add_edge("process_file", END)
+    builder.add_edge("process_file", "prepare_review")
+    builder.add_edge("prepare_review", END)
 
     graph = builder.compile()
 
