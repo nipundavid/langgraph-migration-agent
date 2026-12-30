@@ -173,6 +173,11 @@ def test_review_pauses_for_each_file_and_records_only_real_decisions(tmp_path):
     # Assert: finished, with each answer recorded against its own file
     assert "__interrupt__" not in result
     assert result["decisions"] == {first: False, second: True}
+    
+    approved = tmp_path / "approved"
+    # The approved file is the migrated version; the rejected one is not copied.
+    assert "create_agent" in (approved / second).read_text(encoding="utf-8")
+    assert not (approved / first).exists()
 
 
 @pytest.mark.parametrize("approved", ["project", "project/approved", "."],
@@ -192,3 +197,4 @@ def test_graph_refuses_an_approved_folder_that_overlaps_the_source(tmp_path, app
         create_migration_graph().invoke(inputs, config)
     assert not output.exists()
     assert (source / "agent.py").read_text(encoding="utf-8") == LEGACY
+    

@@ -26,6 +26,8 @@ from langgraph_migration_agent.migration.migration_contracts import ExecutionStr
 from langgraph_migration_agent.migration.migration_engine import MigrationEngine
 from langgraph_migration_agent.migration.output_manager import OutputManager
 from langgraph_migration_agent.validation.syntax_validator import SyntaxValidator
+from langgraph_migration_agent.reviewing.approved_output_manager import ApprovedOutputManager
+from langgraph_migration_agent.reviewing.human_reviewer import HumanReviewer
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +176,22 @@ def human_review(state: MigrationState) -> ReviewUpdate:
     logger.info("Review finished: %d approved, %d rejected", approved, len(decisions) - approved)
     return {"decisions": decisions}
 
+def approve(state: MigrationState) -> None:
+    """Copy the approved files from the candidate folder to the approved folder."""
+    reviewer = HumanReviewer()
+    # The manager expects decision objects, not a dictionary. The diff is not needed here.
+    decisions = [
+        reviewer.review_file(Path(name), "", approved)
+        for name, approved in state["decisions"].items()
+    ]
+    # Copies only approved files, and refuses a folder that already has files in it.
+    ApprovedOutputManager().create(
+        Path(state["output_path"]),
+        Path(state["approved_output_path"]),
+        decisions,
+    )
+    logger.info("Approved output ready: %d file(s)", sum(state["decisions"].values()))
+
 
 def create_migration_graph() -> CompiledStateGraph:
     """Build and compile the workflow. Each call has its own checkpoint memory."""
@@ -183,6 +201,7 @@ def create_migration_graph() -> CompiledStateGraph:
     builder.add_node("process_file", process_file)
     builder.add_node("prepare_review", prepare_review)
     builder.add_node("human_review", human_review)
+    builder.add_node("approve", approve)
 
     builder.add_edge(START, "scan")
     builder.add_conditional_edges(
@@ -192,7 +211,8 @@ def create_migration_graph() -> CompiledStateGraph:
     )
     builder.add_edge("process_file", "prepare_review")
     builder.add_edge("prepare_review", "human_review")
-    builder.add_edge("human_review", END)
+    builder.add_edge("human_review", "approve")
+    builder.add_edge("approve", END)
 
     # Needed to pause for review. In memory only, so a paused run is lost on exit;
     # every invoke must pass a thread_id.
